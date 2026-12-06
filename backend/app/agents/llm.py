@@ -80,11 +80,49 @@ class OpenAIClient:
             raise LLMError("OpenAI did not return a valid JSON object")
         return parse_plan(response["parsed"])
 
+class GeminiClient:
+    """Request a JSON edit plan from Gemini and validate it with the shared schema."""
+
+    def __init__(self, api_key: str, model: str) -> None:
+        """Configure a bounded Gemini chat model."""
+        from langchain_google_genai import ChatGoogleGenerativeAI
+
+        self._model = ChatGoogleGenerativeAI(
+            model=model, google_api_key=api_key, timeout=30, max_retries=0
+        )
+
+    def plan(self, system: str, prompt: str) -> EditPlan:
+        """Ask for JSON only, parse it, and validate it against EditPlan."""
+        import json
+
+        try:
+            response = self._model.invoke([
+                SystemMessage(content=system),
+                HumanMessage(content=prompt + "\n\nReply with one JSON object only, no markdown."),
+            ])
+        except Exception as exc:  # network, auth, quota or model errors
+            raise LLMError(f"Gemini planning request failed ({type(exc).__name__})") from exc
+        text = response.content if isinstance(response.content, str) else str(response.content)
+        text = text.strip()
+        if text.startswith("```"):
+            text = text.strip("`")
+            text = text[4:] if text.lower().startswith("json") else text
+        try:
+            data = json.loads(text.strip())
+        except json.JSONDecodeError as exc:
+            raise LLMError("Gemini did not return a valid JSON object") from exc
+        return parse_plan(data)
 
 def create_llm(settings: Settings) -> LLMClient:
-    """Select OpenAI only when explicitly configured with a key."""
+    """Select a real provider only when explicitly configured with a key."""
     if settings.llm_provider == "openai" and settings.openai_api_key:
         return OpenAIClient(settings.openai_api_key.get_secret_value(), settings.openai_model)
+    if settings.llm_provider == "gemini":
+        key = settings.gemini_api_key
+        if not key:
+            raise LLMError("LLM_PROVIDER=gemini but GEMINI_API_KEY is not set")
+        value = key.get_secret_value() if hasattr(key, "get_secret_value") else key
+        return GeminiClient(value, settings.gemini_model)
     if settings.fake_edit_plan is not None:
         return FakeLLM([settings.fake_edit_plan])
     from backend.app.agents.local_planner import LocalPlanner

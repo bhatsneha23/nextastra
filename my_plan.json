@@ -2,8 +2,8 @@
   "actions": [
     {
       "action": "set_text",
-      "element_id": "p_1",
-      "text": "Updated first paragraph"
+      "element_id": "p_2",
+      "text": "new new new yoyo"
     }
   ]
 }
