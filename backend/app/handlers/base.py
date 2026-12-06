@@ -31,6 +31,11 @@ class DocumentHandler(ABC):
         raise NotImplementedError
 
     @abstractmethod
-    def validate_output(self, path: Path) -> None:
-        """Check that a generated file is valid for this format."""
+    def validate_edit_plan(self, blueprint: Blueprint, plan: EditPlan) -> list[str]:
+        """Find issues in an edit plan for the supplied blueprint."""
+        raise NotImplementedError
+
+    @abstractmethod
+    def validate_output(self, original_path: Path, output_path: Path, plan: EditPlan) -> list[str]:
+        """Find issues in the generated output for this plan."""
         raise NotImplementedError

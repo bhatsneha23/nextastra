@@ -5,6 +5,8 @@ from backend.app.appliers.docx_applier import apply_edits
 from backend.app.handlers.base import DocumentHandler, ElementMap
 from backend.app.schemas.blueprint import Blueprint
 from backend.app.schemas.edit_plan import EditPlan
+from backend.app.validators.docx_output import compare_output, validate_output
+from backend.app.validators.edit_plan import validate_edit_plan
 
 
 class DocxHandler(DocumentHandler):
@@ -16,8 +18,12 @@ class DocxHandler(DocumentHandler):
 
     def apply_edits(self, source: Path, output: Path, plan: EditPlan) -> None:
         """Apply an edit plan and write a distinct DOCX file."""
-        apply_edits(source, plan, output)
+        apply_edits(source, plan, output, check_plan=self.validate_edit_plan, check_output=compare_output)
 
-    def validate_output(self, path: Path) -> None:
-        """Reserve the entry point for validating edited output."""
-        raise NotImplementedError("DOCX output validation is not implemented")
+    def validate_edit_plan(self, blueprint: Blueprint, plan: EditPlan) -> list[str]:
+        """Find issues before applying a DOCX edit plan."""
+        return validate_edit_plan(blueprint, plan)
+
+    def validate_output(self, original_path: Path, output_path: Path, plan: EditPlan) -> list[str]:
+        """Find mismatches between a planned edit and the output DOCX."""
+        return validate_output(original_path, output_path, plan)

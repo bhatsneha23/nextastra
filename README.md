@@ -31,3 +31,6 @@ python scripts/apply.py path/to/input.docx samples/example_edit_plan.json path/t
 ```
 
 Use IDs from the original blueprint throughout a plan. Image paths in plans are relative to your working directory. Image widths use inches. For an inline image swap, `keep_aspect_ratio: true` keeps the displayed width and adjusts the height. To edit ordinary text in a header or footer paragraph that also contains a field, set `allow_field_overwrite: true` on the plan. The field remains intact.
+
+
+The DOCX handler checks the plan before editing. It rejects plans that delete more than 30% of the non-empty body elements. Before publishing a saved copy, it reopens the document and checks its body, page margins, headers, footers, and field codes against the expected result. An invalid plan or failed output check leaves any existing output file in place.

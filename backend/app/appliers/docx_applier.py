@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from copy import deepcopy
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -21,6 +22,7 @@ from backend.app.appliers.paragraphs import (
     replace_paragraph_text, reset_paragraph, set_paragraph_text, strip_paragraph_identity,
 )
 from backend.app.handlers.base import ElementMap
+from backend.app.schemas.blueprint import Blueprint
 from backend.app.schemas.edit_plan import (
     AddTableRow, DeleteElement, EditAction, EditPlan, InsertParagraphAfter, ReplaceImage,
     ReplaceText, ReplaceWithImage, SetFooterText, SetHeaderText, SetTableCell, SetText,
@@ -181,19 +183,31 @@ def apply_plan(document: Document, ids: ElementMap, plan: EditPlan) -> None:
         apply_action(action, document, ids, stories, plan.allow_field_overwrite)
 
 
-def apply_edits(input_path: str | Path, edit_plan: EditPlan, output_path: str | Path) -> None:
+def apply_edits(
+    input_path: str | Path, edit_plan: EditPlan, output_path: str | Path, *,
+    check_plan: Callable[[Blueprint, EditPlan], list[str]] | None = None,
+    check_output: Callable[[Document, Path], list[str]] | None = None,
+) -> None:
     """Apply edits atomically to a separate output, keeping input bytes unchanged."""
     source, output = Path(input_path), Path(output_path)
     if output.suffix.lower() != ".docx":
         raise DocxEditError("Output must have a .docx extension")
     if source.resolve() == output.resolve() or (output.exists() and source.exists() and output.samefile(source)):
         raise DocxEditError("Output must be a different file from the input DOCX")
-    document, _, ids = load_docx(source)
+    document, blueprint, ids = load_docx(source)
+    if check_plan is not None:
+        errors = check_plan(blueprint, edit_plan)
+        if errors:
+            raise DocxEditError("\n".join(errors))
     apply_plan(document, ids, edit_plan)
     try:
         with TemporaryDirectory(prefix=".docx-edit-", dir=output.parent) as directory:
             staging = Path(directory) / "edited.docx"
             document.save(staging)
+            if check_output is not None:
+                errors = check_output(document, staging)
+                if errors:
+                    raise DocxEditError("\n".join(errors))
             staging.replace(output)
     except OSError as exc:
         raise DocxEditError(f"Cannot save DOCX output: {output}") from exc

@@ -17,6 +17,7 @@ from backend.app.appliers.errors import (
     TableIndexError, UnknownTargetError,
 )
 from backend.app.schemas.edit_plan import EditPlan
+from backend.app.validators.docx_output import validate_output
 
 
 def _png(path: Path, width: int, height: int) -> Path:
@@ -87,7 +88,9 @@ def test_each_action(
         "set_footer_text": {"element_id": "ftr_1", "text": "New footer"},
     }
     output = tmp_path / "output.docx"
-    apply_edits(source, _plan({"action": action, **payloads[action]}), output)
+    plan = _plan({"action": action, **payloads[action]})
+    apply_edits(source, plan, output)
+    assert validate_output(source, output, plan) == []
     result = Document(output)
     assert result.paragraphs[0].text == "Unrelated"
     assert result.paragraphs[-2].text == "Also unrelated"
