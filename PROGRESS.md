@@ -7,3 +7,4 @@
 | 2b. Analyzer upgrades | Complete | `python -m pytest -q`: 9 passed | Effective font names describe one representative typeface per run. Word may choose different fonts for different scripts. |
 | 3. DOCX applier | Complete | `python -m pytest -q`: 24 passed | A table row with vertically merged cells cannot be used as the template for a new row. |
 | 4. DOCX validators | Complete | `python -m pytest -q`: 30 passed | Output validation compares the saved Word XML against the planned result. Re-saving in another editor can change the XML and trigger differences. Windows execution was not available for this run. |
+| 5. LangGraph workflow | Complete | `python -m pytest -q`: 34 passed | OpenAI requires an explicit provider and key. The live service was not called in the tests. |
