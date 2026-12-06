@@ -1,3 +1,4 @@
+import logging
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Annotated
@@ -9,12 +10,15 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from backend.app.agents.workflow import build_workflow
-from backend.app.api.schemas import CitationInfo, MessageInfo, MessageRequest, MessageResult, SessionInfo, UploadInfo
+from backend.app.api.history import load_history
+from backend.app.api.schemas import CitationInfo, MessageInfo, MessageRequest, MessageResult, SessionDetails, SessionInfo, UploadInfo
+from backend.app.api.security import ensure_owner, owner_digest
 from backend.app.api.session_llm import SessionLLM
 from backend.app.api.storage import DOCX_MEDIA_TYPE, UploadError, UploadKind, UploadTooLargeError
-from backend.app.db.models import Artifact, ChatSession, Citation, File, Message, new_id
+from backend.app.db.models import Artifact, ChatSession, Citation, File, Message, SessionOwner, new_id
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 
 def _database(request: Request) -> Iterator[Session]:
@@ -26,9 +30,16 @@ def _database(request: Request) -> Iterator[Session]:
 Database = Annotated[Session, Depends(_database)]
 
 
-def _session(database: Session, session_id: str) -> ChatSession:
+Owner = Annotated[str | None, Depends(owner_digest)]
+
+
+def _session(database: Session, session_id: str, owner: str | None) -> ChatSession:
     """Look up a conversation or return a readable 404."""
-    session = database.get(ChatSession, session_id)
+    session = database.scalar(
+        select(ChatSession).join(SessionOwner).where(
+            ChatSession.id == session_id, SessionOwner.credential_hash == owner,
+        )
+    ) if owner else None
     if session is None:
         raise HTTPException(404, "Session not found")
     return session
@@ -54,37 +65,87 @@ def _stored_path(directory: Path, name: str) -> Path:
 
 
 @router.post("/sessions", response_model=SessionInfo, status_code=201)
-def create_session(database: Database) -> ChatSession:
+def create_session(database: Database, request: Request, response: Response) -> ChatSession:
     """Start a new document conversation."""
-    session = ChatSession()
+    session = ChatSession(id=new_id())
     database.add(session)
+    database.flush()
+    database.add(SessionOwner(session_id=session.id, credential_hash=ensure_owner(request, response)))
     database.commit()
     return session
 
 
 @router.get("/sessions", response_model=list[SessionInfo])
-def list_sessions(database: Database) -> list[ChatSession]:
+def list_sessions(database: Database, owner: Owner) -> list[ChatSession]:
     """Return conversations ordered by their creation time."""
-    return list(database.scalars(select(ChatSession).order_by(ChatSession.created_at, ChatSession.id)))
+    if owner is None:
+        return []
+    return list(database.scalars(
+        select(ChatSession).join(SessionOwner).where(SessionOwner.credential_hash == owner)
+        .order_by(ChatSession.created_at, ChatSession.id)
+    ))
+
+
+def _latest_document(database: Session, session_id: str) -> File | None:
+    """Find the most recent uploaded source for the conversation."""
+    return database.scalar(
+        select(File).where(File.session_id == session_id, File.kind == "docx")
+        .order_by(File.uploaded_at.desc(), File.id.desc()).limit(1)
+    )
+
+
+@router.get("/sessions/{session_id}", response_model=SessionDetails)
+def get_session(session_id: str, database: Database, owner: Owner) -> SessionDetails:
+    """Return the session's active document and available images."""
+    session = _session(database, session_id, owner)
+    document = _latest_document(database, session_id)
+    images = database.scalars(select(File).where(
+        File.session_id == session_id, File.kind == "image",
+    ).order_by(File.uploaded_at, File.id))
+    active_version = database.scalar(
+        select(Artifact.version).where(
+            Artifact.session_id == session_id, Artifact.source_file_id == document.id,
+        ).order_by(Artifact.version.desc()).limit(1)
+    ) if document is not None else None
+    return SessionDetails(
+        active_version=active_version,
+        id=session.id, created_at=session.created_at,
+        document=UploadInfo(file_id=document.id, filename=document.original_name, kind="docx") if document else None,
+        images=[UploadInfo(file_id=item.id, filename=item.original_name, kind="image") for item in images],
+    )
 
 
 @router.get("/sessions/{session_id}/messages", response_model=list[MessageInfo])
-def list_messages(session_id: str, database: Database) -> list[Message]:
-    """Recover the conversation in message order."""
-    _session(database, session_id)
-    return list(database.scalars(
-        select(Message).where(Message.session_id == session_id).order_by(Message.id)
-    ))
+def list_messages(session_id: str, database: Database, owner: Owner) -> list[MessageInfo]:
+    """Recover conversation history with version numbers and citation sources."""
+    _session(database, session_id, owner)
+    messages = database.execute(
+        select(Message, Artifact.version)
+        .outerjoin(Artifact, (Artifact.id == Message.artifact_id) & (Artifact.session_id == session_id))
+        .where(Message.session_id == session_id).order_by(Message.id)
+    ).all()
+    citations: dict[str, list[CitationInfo]] = {}
+    for item in database.scalars(
+        select(Citation).join(Artifact).where(Artifact.session_id == session_id).order_by(Citation.id)
+    ):
+        citations.setdefault(item.artifact_id, []).append(CitationInfo.model_validate(item, from_attributes=True))
+    return [
+        MessageInfo(
+            id=message.id, role=message.role, content=message.content, created_at=message.created_at,
+            artifact_id=message.artifact_id, version=version, citations=citations.get(message.artifact_id, []),
+        )
+        for message, version in messages
+    ]
 
 
 @router.post("/sessions/{session_id}/upload", response_model=UploadInfo, status_code=201)
 def upload_file(
-    session_id: str, request: Request, database: Database,
+    session_id: str, request: Request, database: Database, owner: Owner,
     file: Annotated[UploadFile, UploadField()],
     kind: Annotated[UploadKind, Form()] = "docx",
 ) -> UploadInfo:
     """Validate a document or an explicitly marked image before accepting it."""
-    session = _session(database, session_id)
+    session = _session(database, session_id, owner)
     filename = file.filename or ""
     try:
         path = request.app.state.storage.store(
@@ -110,15 +171,12 @@ def upload_file(
 
 @router.post("/sessions/{session_id}/messages", response_model=MessageResult)
 def send_message(
-    session_id: str, body: MessageRequest, request: Request, response: Response, database: Database,
+    session_id: str, body: MessageRequest, request: Request, response: Response, database: Database, owner: Owner,
 ) -> MessageResult:
     """Run a turn against the current document and persist a separate artifact."""
-    session = _session(database, session_id)
+    session = _session(database, session_id, owner)
     storage = request.app.state.storage
-    upload = database.scalar(
-        select(File).where(File.session_id == session_id, File.kind == "docx")
-        .order_by(File.uploaded_at.desc(), File.id.desc()).limit(1)
-    )
+    upload = _latest_document(database, session_id)
     if upload is None:
         raise HTTPException(400, "Upload a DOCX to this session first")
     latest = database.scalar(
@@ -134,6 +192,11 @@ def send_message(
     }
     revision, source_id, filename = session.revision, upload.id, upload.original_name
     version = latest.version + 1 if latest else 1
+    history = load_history(database, session_id, source_id)
+    prior_citations = [
+        CitationInfo.model_validate(item, from_attributes=True).model_dump(exclude_none=True)
+        for item in database.scalars(select(Citation).where(Citation.artifact_id == latest.id).order_by(Citation.id))
+    ] if latest is not None and latest.source_file_id == source_id else []
     database.rollback()
 
     artifact_id = new_id()
@@ -141,13 +204,15 @@ def send_message(
     client = SessionLLM(request.app.state.llm, images)
     result = build_workflow(client, request.app.state.research).invoke({
         "file_path": source, "source_filename": filename, "output_path": output,
-        "user_request": body.content, "image_refs": list(images),
+        "user_request": body.content, "history": history, "image_refs": list(images),
+        "prior_citations": prior_citations,
     })
     errors = result["errors"]
     citations = [] if errors else [CitationInfo.model_validate(item) for item in result.get("citations", [])]
     if errors:
         reply = "The edit could not be completed. " + " ".join(errors)
         response.status_code = 422
+        logger.info("Edit rejected after %s planning retries", result.get("retry_count", 0))
     elif result["edit_plan"].actions:
         reply = f"Saved the edited document as version {version}."
     else:
@@ -182,10 +247,17 @@ def send_message(
 
 
 @router.get("/artifacts/{artifact_id}/download")
-def download_artifact(artifact_id: str, request: Request, database: Database) -> FileResponse:
+def download_artifact(artifact_id: str, request: Request, database: Database, owner: Owner) -> FileResponse:
     """Download an immutable DOCX version by its artifact ID."""
-    artifact = database.get(Artifact, artifact_id)
+    artifact = database.scalar(
+        select(Artifact).join(SessionOwner, SessionOwner.session_id == Artifact.session_id).where(
+            Artifact.id == artifact_id, SessionOwner.credential_hash == owner,
+        )
+    ) if owner else None
     if artifact is None:
         raise HTTPException(404, "Artifact not found")
     path = _stored_path(request.app.state.storage.artifacts, artifact.stored_name)
-    return FileResponse(path, media_type=DOCX_MEDIA_TYPE, filename=f"document-v{artifact.version}.docx")
+    return FileResponse(
+        path, media_type=DOCX_MEDIA_TYPE, filename=f"document-v{artifact.version}.docx",
+        headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
+    )

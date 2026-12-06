@@ -96,3 +96,53 @@ def test_plain_edit_skips_research_and_chunking_retains_provenance(research_doc:
         "user_request": "Replace the word facts with details",
     })
     assert result["errors"] == [] and result["citations"] == []
+
+
+def test_research_error_stops_without_editing(research_doc: Path, tmp_path: Path) -> None:
+    """Surface a provider failure without planning or creating an artifact."""
+    from backend.app.rag.retrieval import ResearchError, SearchResult
+
+    class FailedSearch:
+        """Simulate an unavailable provider."""
+
+        def search(self, query: str) -> list[SearchResult]:
+            """Raise a clear provider error."""
+            raise ResearchError("Search provider is unavailable")
+
+    output = tmp_path / "edited.docx"
+    result = build_workflow(
+        FakeLLM(), build_research(InMemoryVectorStore(), FailedSearch()),
+    ).invoke({
+        "file_path": research_doc, "output_path": output, "user_request": "Research Venus",
+    })
+    assert result["errors"] == ["Search provider is unavailable"]
+    assert result["citations"] == [] and not output.exists()
+
+
+def test_retrieval_uses_injected_embeddings() -> None:
+    """Rank a semantic match above a literal match using a fake embedding space."""
+    from collections.abc import Sequence
+
+    from backend.app.rag.retrieval import Chunk
+
+    class FixtureEmbeddings:
+        """Simulate an embedding model without any network calls."""
+
+        def embed(self, texts: Sequence[str]) -> list[list[float]]:
+            """Place the query and semantically related phrase together."""
+            return [[1.0, 0.0] if text in {"cars", "automobiles"} else [0.0, 1.0] for text in texts]
+
+    chunks = [Chunk("toy cars", "Literal"), Chunk("automobiles", "Semantic")]
+    assert InMemoryVectorStore(FixtureEmbeddings()).retrieve(chunks, "cars", 1) == [chunks[1]]
+
+
+def test_research_without_sources_is_reported(tmp_path: Path) -> None:
+    """Avoid creating an artifact if a requested search has no sources."""
+    source = tmp_path / "empty.docx"
+    Document().save(source)
+    output = tmp_path / "output.docx"
+    result = build_workflow(
+        FakeLLM(), build_research(InMemoryVectorStore(), FakeWebSearch()),
+    ).invoke({"file_path": source, "output_path": output, "user_request": "Add facts about planets"})
+    assert result["errors"] == ["Research returned no source material"]
+    assert not output.exists()

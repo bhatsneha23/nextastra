@@ -15,3 +15,7 @@ uploads/
 *.sqlite3-*
 
 blueprint.json
+
+frontend/dist/
+
+samples/generated/

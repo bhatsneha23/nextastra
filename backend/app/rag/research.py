@@ -3,6 +3,7 @@ from textwrap import wrap
 
 from backend.app.agents.workflow import Citation, ResearchNode, WorkflowState
 from backend.app.config import Settings
+from backend.app.rag.embeddings import HashedEmbeddings, OpenAIEmbeddings
 from backend.app.rag.retrieval import (
     Chunk, FakeWebSearch, InMemoryVectorStore, PineconeVectorStore, ResearchError,
     TavilyWebSearch, VectorStore, WebSearch,
@@ -36,16 +37,26 @@ def build_research(vector_store: VectorStore, web_search: WebSearch) -> Research
                 for result in web_search.search(query)
                 for part in wrap(" ".join(result.text.split()), width=700)
             ]
+            # Bound optional network embedding work on unusually large documents.
+            shortlist = InMemoryVectorStore()
+            if len(local) > 120:
+                local = shortlist.retrieve(local, query, limit=120)
+            if len(web) > 30:
+                web = shortlist.retrieve(web, query, limit=30)
             passages = vector_store.retrieve([*web, *local], query, limit=8)
         except ResearchError as exc:
             return {"errors": [str(exc)]}
 
+        if not passages:
+            return {"errors": ["Research returned no source material"]}
+        previous_ids = [int(item["id"][1:]) for item in state.get("prior_citations", [])]
+        first_id = max(previous_ids, default=0) + 1
         citations: dict[tuple[str | None, ...], Citation] = {}
         excerpts = []
         for passage in passages:
             key = (passage.url, passage.filename, passage.element_id)
             if key not in citations:
-                citation: Citation = {"id": f"C{len(citations) + 1}", "title": passage.title}
+                citation: Citation = {"id": f"C{len(citations) + first_id}", "title": passage.title}
                 if passage.url:
                     citation["url"] = passage.url
                 if passage.filename and passage.element_id:
@@ -63,10 +74,19 @@ def build_research(vector_store: VectorStore, web_search: WebSearch) -> Research
 
 def create_research(settings: Settings) -> ResearchNode:
     """Choose opt-in network providers or the local, keyless defaults."""
-    vector: VectorStore = InMemoryVectorStore()
+    embeddings = HashedEmbeddings()
+    if settings.embedding_provider == "openai":
+        if not settings.openai_api_key:
+            raise ResearchError("EMBEDDING_PROVIDER=openai requires OPENAI_API_KEY")
+        embeddings = OpenAIEmbeddings(
+            settings.openai_api_key.get_secret_value(), settings.openai_embedding_model,
+        )
+    vector: VectorStore = InMemoryVectorStore(embeddings)
     search: WebSearch = FakeWebSearch()
     if settings.pinecone_index_host and settings.pinecone_api_key:
-        vector = PineconeVectorStore(settings.pinecone_index_host, settings.pinecone_api_key.get_secret_value())
+        vector = PineconeVectorStore(
+            settings.pinecone_index_host, settings.pinecone_api_key.get_secret_value(), embeddings,
+        )
     if settings.tavily_api_key:
         search = TavilyWebSearch(settings.tavily_api_key.get_secret_value())
     return build_research(vector, search)

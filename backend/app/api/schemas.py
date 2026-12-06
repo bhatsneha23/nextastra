@@ -27,18 +27,6 @@ class MessageRequest(BaseModel):
     content: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=12_000)]
 
 
-class MessageInfo(BaseModel):
-    """A previously saved conversation message."""
-
-    model_config = ConfigDict(from_attributes=True)
-
-    id: int
-    role: Literal["user", "assistant"]
-    content: str
-    artifact_id: str | None
-    created_at: datetime
-
-
 class CitationInfo(BaseModel):
     """A citation and the location of its supporting source."""
 
@@ -49,6 +37,20 @@ class CitationInfo(BaseModel):
     element_id: str | None = None
 
 
+class MessageInfo(BaseModel):
+    """A previously saved conversation message."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    role: Literal["user", "assistant"]
+    content: str
+    artifact_id: str | None
+    created_at: datetime
+    version: int | None = None
+    citations: list[CitationInfo] = Field(default_factory=list)
+
+
 class MessageResult(BaseModel):
     """The assistant response, output version, citations, and errors."""
 
@@ -57,3 +59,11 @@ class MessageResult(BaseModel):
     version: int | None = None
     citations: list[CitationInfo] = Field(default_factory=list)
     errors: list[str] = Field(default_factory=list)
+
+
+class SessionDetails(SessionInfo):
+    """Files available to the selected editing session."""
+
+    document: UploadInfo | None = None
+    active_version: int | None = None
+    images: list[UploadInfo] = Field(default_factory=list)

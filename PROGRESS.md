@@ -10,3 +10,14 @@
 | 5. LangGraph workflow | Complete | `python -m pytest -q`: 34 passed | OpenAI requires an explicit provider and key. The live service was not called in the tests. |
 | 6. RAG and citations | Complete | `python -m pytest -q`: 37 passed | Tests use local retrieval and fake search. Pinecone and Tavily require configuration and were not called live. |
 | 7. API and database | Complete | `python -m pytest -q`: 41 passed | API tests use SQLite. The PostgreSQL driver was initialized without a live server. New direct dependencies have Windows x64 wheels for Python 3.11 to 3.13. Runtime tests ran on Linux with Python 3.12. |
+
+## DOCX usability follow-up
+
+| Phase | Status | Verification |
+| --- | --- | --- |
+| 1. React workspace | Complete | UI session, upload, edit, citation and download tests; keyless API creates two versions. |
+| 2. Conversation | Complete | Tests cover scoped history, clipping, failed turns, new uploads, and a concurrent conflict. |
+| 3. Research | Complete | Tests cover retrieval with injected embeddings, source errors, invented IDs, and versioned citations. Live providers were not called. |
+| 4. Deployment and security | Complete | Tests cover owner isolation, CORS/origin checks, and fixed-length and streamed request limits. Windows runtime and a live PostgreSQL server were not tested. |
+
+Final verification on Linux: 51 pytest tests passed, 2 frontend tests passed, the TypeScript/Vite build passed, and a production HTTP smoke test served the UI and downloaded both DOCX versions.

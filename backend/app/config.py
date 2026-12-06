@@ -1,7 +1,7 @@
 from pathlib import Path
 from typing import Literal
 
-from pydantic import PositiveInt, SecretStr
+from pydantic import Field, PositiveInt, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -12,6 +12,8 @@ class Settings(BaseSettings):
     database_url: str = "sqlite:///./app.db"
     llm_provider: Literal["fake", "openai"] = "fake"
     openai_api_key: SecretStr | None = None
+    embedding_provider: Literal["hashed", "openai"] = "hashed"
+    openai_embedding_model: str = "text-embedding-3-small"
     openai_model: str = "gpt-4o-mini"
     fake_edit_plan: str | None = None
     pinecone_index_host: str | None = None
@@ -19,3 +21,19 @@ class Settings(BaseSettings):
     tavily_api_key: SecretStr | None = None
     storage_dir: Path = Path("uploads")
     max_upload_bytes: PositiveInt = 10 * 1024 * 1024
+    secure_cookies: bool = False
+    cors_origins: list[str] = Field(default_factory=list)
+    frontend_dir: Path | None = None
+
+    @field_validator("cors_origins")
+    @classmethod
+    def validate_origins(cls, origins: list[str]) -> list[str]:
+        """Require explicit HTTP origins for credentialed browser requests."""
+        from urllib.parse import urlsplit
+
+        for origin in origins:
+            url = urlsplit(origin)
+            if (url.scheme not in {"http", "https"} or not url.hostname or url.username
+                    or url.path or url.query or url.fragment or "*" in origin or url.netloc != url.netloc.lower()):
+                raise ValueError("CORS_ORIGINS must contain explicit HTTP origins without paths")
+        return origins

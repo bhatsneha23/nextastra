@@ -1,21 +1,13 @@
 import json
-import math
-import re
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass
-from hashlib import blake2b
 from time import sleep
 from typing import Protocol
 from uuid import uuid4
 
 import httpx
 
-VECTOR_DIMENSION = 512
-TOKEN = re.compile(r"[^\W_]+", re.UNICODE)
-
-
-class ResearchError(ValueError):
-    """Research could not be completed with the configured services."""
+from backend.app.rag.embeddings import EmbeddingModel, HashedEmbeddings, ResearchError
 
 
 @dataclass(frozen=True)
@@ -54,28 +46,24 @@ class WebSearch(Protocol):
         ...
 
 
-def _vector(text: str) -> list[float]:
-    """Create a normalized, deterministic bag-of-words vector."""
-    counts = [0.0] * VECTOR_DIMENSION
-    for token in TOKEN.findall(text.casefold()):
-        bucket = int.from_bytes(blake2b(token.encode("utf-8"), digest_size=4).digest(), "big")
-        counts[bucket % VECTOR_DIMENSION] += 1
-    norm = math.sqrt(sum(value * value for value in counts)) or 1.0
-    return [value / norm for value in counts]
-
-
 class InMemoryVectorStore:
     """Rank request-local chunks by cosine similarity."""
 
+    def __init__(self, embeddings: EmbeddingModel | None = None) -> None:
+        """Choose a local or semantic embedding implementation."""
+        self.embeddings = embeddings if embeddings is not None else HashedEmbeddings()
+
     def retrieve(self, chunks: Sequence[Chunk], query: str, limit: int) -> list[Chunk]:
         """Return a bounded list of the most relevant passages."""
-        query_vector = _vector(query)
-
-        def score(chunk: Chunk) -> float:
-            """Compare a passage with the request vector."""
-            return sum(a * b for a, b in zip(query_vector, _vector(chunk.text)))
-
-        return sorted(chunks, key=score, reverse=True)[:limit]
+        if not chunks or limit <= 0:
+            return []
+        query_vector, *vectors = self.embeddings.embed([query, *(chunk.text for chunk in chunks)])
+        ranked = sorted(
+            zip(chunks, vectors, strict=True),
+            key=lambda item: sum(a * b for a, b in zip(query_vector, item[1], strict=True)),
+            reverse=True,
+        )
+        return [chunk for chunk, _ in ranked[:limit]]
 
 
 class FakeWebSearch:
@@ -116,12 +104,13 @@ class TavilyWebSearch:
 class PineconeVectorStore:
     """Use a dedicated namespace on a configured Pinecone index for each query."""
 
-    def __init__(self, host: str, api_key: str) -> None:
+    def __init__(self, host: str, api_key: str, embeddings: EmbeddingModel | None = None) -> None:
         """Configure a trusted HTTPS index origin and its API key."""
         url = httpx.URL(host if "://" in host else f"https://{host}")
         if url.scheme != "https" or not url.host or url.path != "/" or url.query or url.userinfo:
             raise ResearchError("PINECONE_INDEX_HOST must be an HTTPS index hostname")
         self.host = str(url).rstrip("/")
+        self.embeddings = embeddings if embeddings is not None else HashedEmbeddings()
         self.headers = {"Api-Key": api_key, "X-Pinecone-API-Version": "2025-01"}
 
     def retrieve(self, chunks: Sequence[Chunk], query: str, limit: int) -> list[Chunk]:
@@ -129,12 +118,12 @@ class PineconeVectorStore:
         if not chunks or limit <= 0:
             return []
         namespace = f"nextastra-{uuid4().hex}"
+        query_vector, *chunk_vectors = self.embeddings.embed([query, *(chunk.text for chunk in chunks)])
         vectors = [
-            {"id": str(i), "values": _vector(chunk.text),
+            {"id": str(i), "values": chunk_vectors[i],
              "metadata": {"chunk": json.dumps(asdict(chunk), ensure_ascii=False)}}
             for i, chunk in enumerate(chunks)
         ]
-        query_vector = _vector(query)
         try:
             with httpx.Client(base_url=self.host, headers=self.headers, timeout=15) as client:
                 try:

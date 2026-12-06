@@ -2,10 +2,13 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy.orm import sessionmaker
 
 from backend.app.agents.llm import LLMClient, create_llm
 from backend.app.api.routes import router
+from backend.app.api.security import RequestProtection
 from backend.app.api.storage import FileStorage
 from backend.app.config import Settings
 from backend.app.db.database import make_engine
@@ -34,7 +37,18 @@ def create_app(settings: Settings | None = None, *, llm: LLMClient | None = None
     application = FastAPI(title="DOCX editing POC", lifespan=lifespan)
     application.state.settings = config
     application.add_api_route("/health", health, methods=["GET"])
-    application.include_router(router)
+    application.include_router(router, prefix="/api")
+    application.include_router(router, include_in_schema=False)
+    application.add_middleware(
+        RequestProtection, max_upload_bytes=config.max_upload_bytes, cors_origins=config.cors_origins,
+    )
+    if config.cors_origins:
+        application.add_middleware(
+            CORSMiddleware, allow_origins=config.cors_origins, allow_credentials=True,
+            allow_methods=["GET", "POST"], allow_headers=["Content-Type"],
+        )
+    if config.frontend_dir is not None:
+        application.mount("/", StaticFiles(directory=config.frontend_dir, html=True), name="frontend")
     return application
 
 

@@ -173,3 +173,53 @@ def test_citations_persist_with_the_artifact(tmp_path: Path, monkeypatch: pytest
         with client.app.state.session_factory() as database:
             citation = database.scalar(select(Citation).where(Citation.artifact_id == artifact))
             assert citation.id == "C1" and citation.element_id == "p_1"
+
+
+def test_keyless_ui_commands_and_persisted_versions(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Use default local commands and read back the metadata needed by the UI."""
+    monkeypatch.setattr(pages.shutil, "which", lambda _: None)
+    settings = Settings(
+        llm_provider="fake", fake_edit_plan=None,
+        database_url=f"sqlite:///{(tmp_path / 'keyless.db').as_posix()}",
+        storage_dir=tmp_path / "files",
+    )
+    with TestClient(create_app(settings)) as client:
+        session_id = _new_session(client)
+        base = f"/sessions/{session_id}"
+        original = _docx("Original")
+        assert client.post(f"{base}/upload", files={"file": ("sample.docx", original)}).status_code == 201
+        assert client.get(base).json()["document"]["filename"] == "sample.docx"
+        first = client.post(f"{base}/messages", json={"content": "Set p_1 to First draft"}).json()
+        second = client.post(f"{base}/messages", json={"content": 'Replace "draft" with "edition"'}).json()
+        versions = [item for item in client.get(f"{base}/messages").json() if item["artifact_id"]]
+        assert [(item["version"], item["artifact_id"]) for item in versions] == [
+            (1, first["artifact_id"]), (2, second["artifact_id"]),
+        ]
+        for result, text in ((first, "First draft"), (second, "First edition")):
+            artifact = client.get(f"/artifacts/{result['artifact_id']}/download")
+            assert Document(BytesIO(artifact.content)).paragraphs[0].text == text
+
+
+def test_citations_follow_their_surviving_markers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep citations on the versions that contain their markers and preserve earlier records."""
+    monkeypatch.setattr(pages.shutil, "which", lambda _: None)
+    plans = [
+        _set_text("Earth has oceans [C1]"), _set_text("New title", "p_2"), _set_text("No reference"),
+    ]
+    doc = Document()
+    doc.add_paragraph("Earth has oceans")
+    doc.add_paragraph("Title")
+    stream = BytesIO()
+    doc.save(stream)
+    with _client(tmp_path, plans) as client:
+        session_id = _new_session(client)
+        base = f"/sessions/{session_id}"
+        assert client.post(f"{base}/upload", files={"file": ("earth.docx", stream.getvalue())}).status_code == 201
+        for request in ("Add facts about oceans", "Change the title", "Change the first paragraph"):
+            response = client.post(f"{base}/messages", json={"content": request})
+            assert response.status_code == 200, response.text
+        history = client.get(f"{base}/messages").json()
+        saved = [message for message in history if message["artifact_id"]]
+        assert [(message["version"], [item["id"] for item in message["citations"]]) for message in saved] == [
+            (1, ["C1"]), (2, ["C1"]), (3, []),
+        ]

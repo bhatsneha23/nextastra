@@ -29,6 +29,15 @@ class ChatSession(Base):
     revision: Mapped[int] = mapped_column(Integer, default=0)
 
 
+class SessionOwner(Base):
+    """A browser credential's digest and the session it may access."""
+
+    __tablename__ = "session_owners"
+
+    session_id: Mapped[str] = mapped_column(ForeignKey("sessions.id"), primary_key=True)
+    credential_hash: Mapped[str] = mapped_column(String(64), index=True)
+
+
 class File(Base):
     """An immutable user-uploaded DOCX or image."""
 

@@ -85,4 +85,8 @@ def create_llm(settings: Settings) -> LLMClient:
     """Select OpenAI only when explicitly configured with a key."""
     if settings.llm_provider == "openai" and settings.openai_api_key:
         return OpenAIClient(settings.openai_api_key.get_secret_value(), settings.openai_model)
-    return FakeLLM([settings.fake_edit_plan] if settings.fake_edit_plan is not None else [])
+    if settings.fake_edit_plan is not None:
+        return FakeLLM([settings.fake_edit_plan])
+    from backend.app.agents.local_planner import LocalPlanner
+
+    return LocalPlanner()
