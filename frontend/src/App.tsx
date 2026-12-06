@@ -411,6 +411,7 @@ export function App() {
               <textarea
                 id="edit-instructions"
                 value={draft}
+                aria-describedby={details?.document ? "edit-command-help" : undefined}
                 maxLength={12000}
                 rows={2}
                 onChange={(event) => setDraft(event.target.value)}
@@ -430,6 +431,11 @@ export function App() {
                 <ArrowUp size={21} />
               </button>
             </div>
+            {details?.document && (
+              <p className="command-help" id="edit-command-help">
+                Format p_1 size=14 · Format headings 1,2 bold=true
+              </p>
+            )}
           </form>
         </footer>
         <input

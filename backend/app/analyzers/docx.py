@@ -62,6 +62,9 @@ def _points(length: Length | None) -> float | None:
     return length.pt if length is not None else None
 
 
+HEADING_LEVELS = {f"Heading{level}": level for level in range(1, 10)}
+
+
 class _DocxAnalysis:
     """Collect blueprint values, retaining the XML nodes behind their IDs."""
 
@@ -115,8 +118,9 @@ class _DocxAnalysis:
                 break
             base = style.base_style
             base_id = base.style_id if base is not None else None
+            heading_level = HEADING_LEVELS.get(current) if style.builtin and style.type == WD_STYLE_TYPE.PARAGRAPH else None
             self.used_styles[current] = StyleInfo(
-                id=current, name=style.name, kind=style.type.name.lower(),
+                id=current, name=style.name, kind=style.type.name.lower(), heading_level=heading_level,
                 based_on=base_id, effective=self.fonts.resolve(self._style_layers(current)), **_font_info(style.font).model_dump(),
             )
             current = base_id

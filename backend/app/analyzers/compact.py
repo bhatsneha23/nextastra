@@ -17,6 +17,7 @@ def to_compact(
     styles = {style.id: style.effective for style in blueprint.styles}
     expanded_ids = expanded_ids or set()
     remaining_expanded_chars = max_expanded_chars
+    heading_levels = {style.id: style.heading_level for style in blueprint.styles if style.heading_level is not None}
     parents_with_content = {
         parent_id for element in blueprint.elements
         if (parent_id := getattr(element, "parent_id", None)) is not None
@@ -66,5 +67,7 @@ def to_compact(
         }
         if len(compact_text) < len(text):
             entry["text_truncated"] = True
+        if isinstance(element, ParagraphElement) and element.id.startswith("p_") and style in heading_levels:
+            entry["heading_level"] = heading_levels[style]
         entries.append(entry)
     return entries

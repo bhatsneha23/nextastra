@@ -99,7 +99,7 @@ def validate_output(
     if errors:
         return errors
     try:
-        apply_plan(expected, ids, plan)
+        apply_plan(expected, ids, plan, blueprint)
     except DocxEditError as exc:
         return [f"Cannot verify the requested edits: {exc}"]
     return compare_output(expected, output_path)

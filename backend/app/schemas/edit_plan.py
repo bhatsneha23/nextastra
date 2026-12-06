@@ -1,6 +1,6 @@
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, NonNegativeInt, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, NonNegativeInt, StrictBool, StringConstraints, model_validator
 
 ElementId = Annotated[str, StringConstraints(min_length=1)]
 ImagePath = Annotated[str, StringConstraints(min_length=1)]
@@ -91,9 +91,50 @@ class AddTableRow(BaseModel):
     cells: list[str]
 
 
+class ParagraphTextTarget(BaseModel):
+    """Format all text in a body paragraph or one exact literal match within it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["paragraph"]
+    element_id: Annotated[str, StringConstraints(pattern=r"^p_[1-9][0-9]*$")]
+    text: Annotated[str, StringConstraints(min_length=1)] | None = None
+
+
+class HeadingStylesTarget(BaseModel):
+    """Select one or more built-in Word heading levels explicitly."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["heading_styles"]
+    levels: Annotated[list[Annotated[int, Field(strict=True, ge=1, le=9)]], Field(min_length=1, max_length=9)]
+
+
+class SetTextFormat(BaseModel):
+    """Change only the specified direct run font properties."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    action: Literal["set_text_format"]
+    target: Annotated[ParagraphTextTarget | HeadingStylesTarget, Field(discriminator="kind")]
+    size_pt: Annotated[float, Field(strict=True, ge=1, le=1638, multiple_of=0.5, allow_inf_nan=False)] | None = None
+    color: Annotated[str, StringConstraints(pattern=r"^#[0-9A-Fa-f]{6}$")] | None = None
+    bold: StrictBool | None = None
+    italic: StrictBool | None = None
+
+    @model_validator(mode="after")
+    def require_properties(self) -> "SetTextFormat":
+        """Reject empty formatting changes and duplicate style levels."""
+        if all(getattr(self, name) is None for name in ("size_pt", "color", "bold", "italic")):
+            raise ValueError("Specify at least one font property")
+        if isinstance(self.target, HeadingStylesTarget) and len(set(self.target.levels)) != len(self.target.levels):
+            raise ValueError("Specify each heading level only once")
+        return self
+
+
 EditAction = Annotated[
     SetText | ReplaceText | ReplaceWithImage | ReplaceImage | InsertParagraphAfter
-    | DeleteElement | SetTableCell | AddTableRow | SetHeaderText | SetFooterText,
+    | DeleteElement | SetTableCell | AddTableRow | SetHeaderText | SetFooterText | SetTextFormat,
     Field(discriminator="action"),
 ]
 
@@ -103,3 +144,11 @@ class EditPlan(BaseModel):
 
     actions: list[EditAction]
     allow_field_overwrite: bool = False
+    clarification_required: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)] | None = None
+
+    @model_validator(mode="after")
+    def clarification_has_no_actions(self) -> "EditPlan":
+        """Keep clarification and file editing mutually exclusive."""
+        if self.clarification_required and self.actions:
+            raise ValueError("A clarification cannot include edit actions")
+        return self

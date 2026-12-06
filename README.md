@@ -93,3 +93,15 @@ npm run build
 The analyzer can use LibreOffice for approximate page estimates when available. Image widths in edit plans use inches. To edit a header or footer paragraph containing a field, `allow_field_overwrite` must be explicitly enabled. The edit preserves the field.
 
 See [Architecture](docs/architecture.md) for the workflow and conversation rules and [Deployment](docs/deployment.md) for ownership, retention, and hosting.
+
+## Text and heading formatting
+
+Local commands accept `size` in half-point increments, `color` as six-digit RGB, and `bold` and `italic` as `true` or `false`. Omitted properties keep their existing values.
+
+- `Format p_5 size=14 bold=false` applies to the text runs of one body paragraph.
+- `Format p_5 text "unique phrase" italic=true color=#254678` applies to one exact, case-sensitive match in that paragraph, including matches across plain runs.
+- `Format headings 1,2 size=18` applies to body paragraphs with the selected built-in Word styles. `Format all headings bold=true` selects every built-in Heading 1 through Heading 9 level used by a nonempty body paragraph in the document.
+
+Use `python scripts/analyze.py input.docx --compact` to locate paragraph IDs and heading levels. The `set_text_format` plan action takes a `paragraph` target with an `element_id` and optional `text`, or a `heading_styles` target with explicit `levels`. The assistant reply and API `formatted_element_ids` identify the paragraphs whose direct formatting changed.
+
+Heading commands apply direct run formatting. Shared style definitions, derived custom styles, and unselected heading levels stay in place. Formatting targets are limited to body paragraphs. Headers, footers, tables, text boxes, fields, wrapped content, page-based selections, and splitting runs with non-text content are outside this operation. The command returns an error when a selection cannot be resolved safely. The saved DOCX is reopened and structurally validated. Size and emphasis changes can reflow text, and rendered positions are not verified. Arbitrary natural-language interpretation requires a configured model.

@@ -26,7 +26,7 @@ class DocumentHandler(ABC):
         raise NotImplementedError
 
     @abstractmethod
-    def apply_edits(self, source: Path, output: Path, plan: EditPlan) -> None:
+    def apply_edits(self, source: Path, output: Path, plan: EditPlan) -> list[str]:
         """Apply a plan to a copy at the output path."""
         raise NotImplementedError
 
