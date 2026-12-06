@@ -1,6 +1,7 @@
 from pathlib import Path
 
 from backend.app.analyzers.docx import analyze_docx
+from backend.app.appliers.docx_applier import apply_edits
 from backend.app.handlers.base import DocumentHandler, ElementMap
 from backend.app.schemas.blueprint import Blueprint
 from backend.app.schemas.edit_plan import EditPlan
@@ -14,8 +15,8 @@ class DocxHandler(DocumentHandler):
         return analyze_docx(path)
 
     def apply_edits(self, source: Path, output: Path, plan: EditPlan) -> None:
-        """Reserve the entry point for applying edits to a copy."""
-        raise NotImplementedError("DOCX editing is not implemented")
+        """Apply an edit plan and write a distinct DOCX file."""
+        apply_edits(source, plan, output)
 
     def validate_output(self, path: Path) -> None:
         """Reserve the entry point for validating edited output."""

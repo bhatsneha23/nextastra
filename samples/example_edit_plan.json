@@ -1,0 +1,9 @@
+{
+  "actions": [
+    {
+      "action": "set_text",
+      "element_id": "p_1",
+      "text": "Updated first paragraph"
+    }
+  ]
+}

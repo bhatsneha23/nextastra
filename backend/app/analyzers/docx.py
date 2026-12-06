@@ -299,8 +299,8 @@ class _DocxAnalysis:
         return Blueprint(elements=elements, sections=sections, styles=list(self.used_styles.values()))
 
 
-def analyze_docx(path: str | Path) -> tuple[Blueprint, ElementMap]:
-    """Inspect a DOCX without changing it and return its blueprint and XML map."""
+def load_docx(path: str | Path) -> tuple[WordDocument, Blueprint, ElementMap]:
+    """Load and inspect the same editable XML tree without rendering it."""
     source = Path(path)
     if source.suffix.lower() != ".docx":
         raise InvalidDocxError(f"Expected a .docx file: {source}")
@@ -313,5 +313,11 @@ def analyze_docx(path: str | Path) -> tuple[Blueprint, ElementMap]:
     except (PackageNotFoundError, BadZipFile, XMLSyntaxError, OSError, KeyError,
             ValueError, AttributeError) as exc:
         raise InvalidDocxError(f"Cannot read DOCX file: {source}") from exc
-    assign_approx_pages(source, blueprint)
-    return blueprint, analysis.ids
+    return document, blueprint, analysis.ids
+
+
+def analyze_docx(path: str | Path) -> tuple[Blueprint, ElementMap]:
+    """Inspect a DOCX without changing it and return its blueprint and XML map."""
+    _, blueprint, ids = load_docx(path)
+    assign_approx_pages(Path(path), blueprint)
+    return blueprint, ids

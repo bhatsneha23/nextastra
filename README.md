@@ -20,4 +20,14 @@ python scripts/analyze.py path/to/document.docx
 
 The analyzer reads sections, styles used by the document, paragraphs and runs, tables, and pictures. It also returns a private map of blueprint IDs to Word XML nodes for future edits. Font fields describe direct settings on a run or style, and style references identify where to look for inherited values. The source file stays untouched.
 
-Page numbers are estimates. If LibreOffice (`soffice`) is on PATH, the analyzer renders a temporary copy to PDF and matches body text to pages. Page numbers are null when conversion is unavailable or text cannot be matched. The edit plan defines action data only. The handler exposes placeholders for applying edits and validating output.
+Page numbers are estimates. If LibreOffice (`soffice`) is on PATH, the analyzer renders a temporary copy to PDF and matches body text to pages. Page numbers are null when conversion is unavailable or text cannot be matched.
+
+Use `--compact` for a short body view or `-o blueprint.json` to save UTF-8 JSON. Header and footer paragraphs have separate IDs, and their displayed text shows field codes such as `{PAGE}`.
+
+Apply a hand-written edit plan to a separate DOCX.
+
+```sh
+python scripts/apply.py path/to/input.docx samples/example_edit_plan.json path/to/output.docx
+```
+
+Use IDs from the original blueprint throughout a plan. Image paths in plans are relative to your working directory. Image widths use inches. For an inline image swap, `keep_aspect_ratio: true` keeps the displayed width and adjusts the height. To edit ordinary text in a header or footer paragraph that also contains a field, set `allow_field_overwrite: true` on the plan. The field remains intact.
