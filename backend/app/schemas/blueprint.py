@@ -20,6 +20,7 @@ class StyleInfo(FontFormatting):
     name: str
     kind: Literal["paragraph", "character", "table"]
     based_on: str | None = None
+    effective: FontFormatting = Field(default_factory=FontFormatting)
 
 
 class RunInfo(FontFormatting):
@@ -28,6 +29,7 @@ class RunInfo(FontFormatting):
     text: str
     style: str | None = None
     underline: bool | None = None
+    effective: FontFormatting = Field(default_factory=FontFormatting)
 
 
 class Element(BaseModel):
@@ -44,6 +46,21 @@ class ParagraphElement(Element):
     style: str | None = None
     text: str
     runs: list[RunInfo]
+
+
+class StoryParagraph(ParagraphElement):
+    """An addressable header or footer paragraph."""
+
+    contains_fields: bool = False
+
+
+class TextboxElement(Element):
+    """Text in a shape that can be inspected only."""
+
+    type: Literal["textbox"] = "textbox"
+    text: str
+    parent_id: str | None = None
+    read_only: bool = True
 
 
 class ImageElement(Element):
@@ -73,6 +90,8 @@ class StoryInfo(BaseModel):
     linked_to_previous: bool
     text: str
     images: list[ImageElement]
+    paragraphs: list[StoryParagraph] = Field(default_factory=list)
+    textboxes: list[TextboxElement] = Field(default_factory=list)
 
 
 class SectionInfo(BaseModel):
@@ -85,12 +104,13 @@ class SectionInfo(BaseModel):
     bottom_margin_pt: float | None
     left_margin_pt: float | None
     orientation: Literal["portrait", "landscape"]
+    columns: int = 1
     headers: dict[str, StoryInfo]
     footers: dict[str, StoryInfo]
 
 
 BodyElement = Annotated[
-    ParagraphElement | TableElement | ImageElement, Field(discriminator="type")
+    ParagraphElement | TableElement | ImageElement | TextboxElement, Field(discriminator="type")
 ]
 
 
