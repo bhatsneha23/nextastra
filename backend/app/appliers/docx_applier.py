@@ -4,6 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from docx.document import Document
+from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.parts.story import StoryPart
 from docx.shared import Inches
@@ -30,7 +31,7 @@ from backend.app.schemas.edit_plan import (
 
 TARGET_TYPES = {
     "set_text": {"p"}, "replace_text": {"p"}, "replace_with_image": {"p"},
-    "replace_image": {"img"}, "insert_paragraph_after": {"p"},
+    "replace_image": {"img"}, "insert_paragraph_after": {"p", "t"},
     "delete_element": {"p", "t", "img"}, "set_table_cell": {"t"}, "add_table_row": {"t"},
     "set_header_text": {"hdr"}, "set_footer_text": {"ftr"},
 }
@@ -160,7 +161,12 @@ def apply_action(
         width = Inches(action.width_inches) if action.width_inches is not None else None
         paragraph.add_run().add_picture(image, width=width)
     elif isinstance(action, InsertParagraphAfter):
-        clone = deepcopy(node)
+        template = node
+        if node.tag == qn("w:tbl"):
+            template = next(node.iter(qn("w:p")), None)
+            if template is None:
+                template = OxmlElement("w:p")
+        clone = deepcopy(template)
         strip_paragraph_identity(clone)
         inserted = Paragraph(clone, document)
         reset_paragraph(inserted, action.text)

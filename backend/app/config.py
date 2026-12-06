@@ -13,3 +13,6 @@ class Settings(BaseSettings):
     openai_api_key: SecretStr | None = None
     openai_model: str = "gpt-4o-mini"
     fake_edit_plan: str | None = None
+    pinecone_index_host: str | None = None
+    pinecone_api_key: SecretStr | None = None
+    tavily_api_key: SecretStr | None = None
