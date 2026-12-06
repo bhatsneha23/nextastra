@@ -56,7 +56,7 @@ def build_research(vector_store: VectorStore, web_search: WebSearch) -> Research
             excerpts.append({
                 **citation, "text": passage.text,
             })
-        return {"citations": list(citations.values()), "research_text": excerpts, "researched": True}
+        return {"available_citations": list(citations.values()), "research_text": excerpts, "researched": True}
 
     return research
 

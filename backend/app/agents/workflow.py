@@ -18,7 +18,10 @@ from backend.app.schemas.edit_plan import DeleteElement, EditPlan, InsertParagra
 
 MAX_RETRIES = 2
 RESEARCH_REQUEST = re.compile(
-    r"\b(?:research|fact[- ]?check|verify (?:the |these )?(?:claims?|facts?)|facts?|sources?|citations?|statistics)\b",
+    r"\b(?:research|fact[- ]?check|cite|verify (?:the |these )?(?:claims?|facts?))\b"
+    r"|\b(?:add|append|find|gather|include|insert|list|provide|supply)\b"
+    r"[^.!?\n]{0,100}\b(?:facts?|sources?|references|citations?|statistics)\b"
+    r"|^\s*(?:what|who|when|where|why|how many)\b",
     re.IGNORECASE,
 )
 
@@ -64,10 +67,10 @@ class WorkflowState(TypedDict, total=False):
     source_filename: str
     researched: bool
     used_citations: list[Citation]
+    available_citations: list[Citation]
 
 
 ResearchNode = Callable[[WorkflowState], WorkflowState]
-PlanCheck = Callable[[EditPlan, WorkflowState], list[str]]
 
 
 def _analyze(state: WorkflowState) -> WorkflowState:
@@ -101,7 +104,7 @@ def _prepare_research_plan(plan: EditPlan, state: WorkflowState) -> WorkflowStat
     """Validate citation references and append a requested Sources paragraph."""
     if not state.get("researched"):
         return {"edit_plan": plan}
-    sources = state.get("citations", [])
+    sources = state.get("available_citations", [])
     errors = validate_citation_ids(plan, {entry["id"] for entry in sources})
     if errors:
         return {"errors": errors}
@@ -156,7 +159,7 @@ def _validate_output(state: WorkflowState) -> WorkflowState:
 
 
 def build_workflow(
-    llm: LLMClient, research: ResearchNode | None = None, plan_check: PlanCheck | None = None,
+    llm: LLMClient, research: ResearchNode | None = None,
 ) -> CompiledStateGraph:
     """Compile the analysis, planning, retry, apply, and validation graph."""
     def plan_edits(state: WorkflowState) -> WorkflowState:
@@ -182,10 +185,6 @@ def build_workflow(
         if prepared.get("errors"):
             return prepared
         plan = prepared["edit_plan"]
-        if plan_check is not None:
-            errors = plan_check(plan, state)
-            if errors:
-                return {"errors": errors}
         return {
             **prepared,
             "errors": get_handler(state["file_path"]).validate_edit_plan(state["blueprint"], plan),

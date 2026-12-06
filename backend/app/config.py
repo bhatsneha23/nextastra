@@ -1,6 +1,7 @@
+from pathlib import Path
 from typing import Literal
 
-from pydantic import SecretStr
+from pydantic import PositiveInt, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -16,3 +17,5 @@ class Settings(BaseSettings):
     pinecone_index_host: str | None = None
     pinecone_api_key: SecretStr | None = None
     tavily_api_key: SecretStr | None = None
+    storage_dir: Path = Path("uploads")
+    max_upload_bytes: PositiveInt = 10 * 1024 * 1024

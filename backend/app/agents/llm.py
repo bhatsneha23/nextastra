@@ -1,6 +1,7 @@
 import json
 from collections import deque
 from collections.abc import Iterable
+from threading import Lock
 from typing import Protocol
 
 from langchain_core.messages import HumanMessage, SystemMessage
@@ -47,14 +48,16 @@ class FakeLLM:
 
     def __init__(self, plans: Iterable[object] = ()) -> None:
         """Configure optional scripted plans or malformed responses for tests."""
+        self._lock = Lock()
         self._plans = deque(plans)
         self._last: object = EditPlan(actions=[])
 
     def plan(self, system: str, prompt: str) -> EditPlan:
         """Return the next scripted response after schema validation."""
-        if self._plans:
-            self._last = self._plans.popleft()
-        return parse_plan(self._last)
+        with self._lock:
+            if self._plans:
+                self._last = self._plans.popleft()
+            return parse_plan(self._last)
 
 
 class OpenAIClient:

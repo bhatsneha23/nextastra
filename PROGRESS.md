@@ -9,3 +9,4 @@
 | 4. DOCX validators | Complete | `python -m pytest -q`: 30 passed | Output validation compares the saved Word XML against the planned result. Re-saving in another editor can change the XML and trigger differences. Windows execution was not available for this run. |
 | 5. LangGraph workflow | Complete | `python -m pytest -q`: 34 passed | OpenAI requires an explicit provider and key. The live service was not called in the tests. |
 | 6. RAG and citations | Complete | `python -m pytest -q`: 37 passed | Tests use local retrieval and fake search. Pinecone and Tavily require configuration and were not called live. |
+| 7. API and database | Complete | `python -m pytest -q`: 41 passed | API tests use SQLite. The PostgreSQL driver was initialized without a live server. New direct dependencies have Windows x64 wheels for Python 3.11 to 3.13. Runtime tests ran on Linux with Python 3.12. |

@@ -93,6 +93,6 @@ def test_plain_edit_skips_research_and_chunking_retains_provenance(research_doc:
     assert all(chunk.filename == "original.docx" for chunk in chunks)
     result = build_workflow(FakeLLM(), unexpected_research).invoke({
         "file_path": research_doc, "output_path": tmp_path / "edited.docx",
-        "user_request": "Fix a typo in the title",
+        "user_request": "Replace the word facts with details",
     })
     assert result["errors"] == [] and result["citations"] == []

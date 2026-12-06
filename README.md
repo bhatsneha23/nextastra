@@ -34,3 +34,33 @@ Use IDs from the original blueprint throughout a plan. Image paths in plans are 
 
 
 The DOCX handler checks the plan before editing. It rejects plans that delete more than 30% of the non-empty body elements. Before publishing a saved copy, it reopens the document and checks its body, page margins, headers, footers, and field codes against the expected result. An invalid plan or failed output check leaves any existing output file in place.
+
+## Chat API
+
+The API creates its tables at startup using SQLAlchemy `create_all`. It uses SQLite at `./app.db` by default. For PostgreSQL, create the database first and set `DATABASE_URL` to a `postgresql://` connection URL. Uploaded originals and generated versions live in separate directories under `STORAGE_DIR` (default `uploads`). The default per-file limit is 10 MiB and can be changed with `MAX_UPLOAD_BYTES`.
+
+The default planner is a keyless FakeLLM. It returns an empty plan unless you inject plans in tests or set `FAKE_EDIT_PLAN` to a JSON plan. Set `LLM_PROVIDER=openai` and provide `OPENAI_API_KEY` to enable the OpenAI planner. Research uses an in-memory vector store and a fake web search by default. Set `TAVILY_API_KEY` to enable web search. To enable Pinecone, set `PINECONE_INDEX_HOST` and `PINECONE_API_KEY` for a dedicated index configured with dimension 512 and cosine similarity. Pinecone uses a temporary namespace per request.
+
+### Upload, edit, and download without keys
+
+Start the API from the repository root. On Windows PowerShell, activate the environment with `.\.venv\Scripts\Activate.ps1` and set variables with `$env:NAME = "value"`. These examples use Bash and curl.
+
+```sh
+export FAKE_EDIT_PLAN='{"actions":[{"action":"set_text","element_id":"p_1","text":"Updated first paragraph"}]}'
+python -m uvicorn backend.app.main:app
+```
+
+In another terminal, replace `input.docx` with a DOCX that has a body paragraph.
+
+```sh
+BASE=http://127.0.0.1:8000
+SESSION_ID=$(curl -fsS -X POST "$BASE/sessions" | python -c 'import json, sys; print(json.load(sys.stdin)["id"])')
+curl -fsS -F 'file=@input.docx' "$BASE/sessions/$SESSION_ID/upload"
+ARTIFACT_ID=$(curl -fsS -H 'Content-Type: application/json' \
+  -d '{"content":"Set the first paragraph to Updated first paragraph"}' \
+  "$BASE/sessions/$SESSION_ID/messages" |
+  python -c 'import json, sys; print(json.load(sys.stdin)["artifact_id"])')
+curl -fsS "$BASE/artifacts/$ARTIFACT_ID/download" -o document-v1.docx
+```
+
+Send another message to the same session to edit its latest version. Earlier artifact IDs still download their saved versions. To supply an image, post it to the same upload endpoint with `-F kind=image`; the returned `file_id` is the image reference for the plan. Interactive endpoint documentation is at `/docs`.
