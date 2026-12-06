@@ -42,7 +42,7 @@ From the repository root, run `python scripts/generate_demo.py` to generate a sy
 2. Send `Set p_2 to First draft`. Download version 1 from the assistant reply.
 3. Send `Replace "draft" with "edition"`. Download version 2. Version 1 remains downloadable, and the uploaded source stays byte-for-byte unchanged.
 
-Local mode supports `Set p_N to text` and `Replace "old" with "new" in p_N`. Omit the paragraph ID for a replacement only when the compact view identifies one matching paragraph. The local planner returns a clear error for instructions outside those commands. For broader edits, configure OpenAI. Image uploads accept PNG and JPEG and provide a session-scoped file ID for model or scripted plans.
+The session shows body paragraph IDs with short previews; **Use ID** starts a `Set p_N to ` instruction for that paragraph. Local mode supports `Set p_N to text` and `Replace "old" with "new" in p_N`. Omit the paragraph ID for a replacement only when the compact view identifies one matching paragraph. When an instruction names a paragraph ID, the planner's compact view includes up to 12,000 combined characters of explicitly targeted text; other paragraph text remains shortened. The local planner returns a clear error for instructions outside the supported commands. For broader edits, configure OpenAI. Image uploads accept PNG and JPEG and provide a session-scoped file ID for model or scripted plans.
 
 The same workflow is available with curl from Bash. Run commands from the repository root after starting the backend. The cookie jar holds the browser-equivalent ownership credential.
 

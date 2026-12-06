@@ -117,7 +117,9 @@ def test_fields_textboxes_and_compact(tmp_path: Path, monkeypatch: pytest.Monkey
     assert ids[box.id].tag == qn("w:txbxContent")
     compact = to_compact(blueprint)
     assert compact[0]["text"] == "A" * 70 + "B" * 50
-    assert set(compact[0]) == {"id", "type", "style", "font", "size_pt", "text"}
+    assert set(compact[0]) == {
+        "id", "type", "style", "font", "size_pt", "text", "text_truncated",
+    }
     assert compact[1] == {"type": "empty", "count": 3, "first_id": "p_2"}
     assert compact[-1]["id"] == box.id
 

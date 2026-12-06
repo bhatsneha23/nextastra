@@ -295,6 +295,33 @@ export function App() {
               </button>
             </section>
           )}
+          {details?.document && details.paragraphs.length > 0 && (
+            <details className="paragraph-list">
+              <summary>Paragraph IDs ({details.paragraphs.length})</summary>
+              <p>Choose an ID to start a targeted edit. Replace the text after “to” with your new paragraph.</p>
+              <ul>
+                {details.paragraphs.map((paragraph) => (
+                  <li key={paragraph.id}>
+                    <div className="paragraph-preview">
+                      <code>{paragraph.id}</code>
+                      <span>
+                        {paragraph.text_preview || "(empty paragraph)"}
+                        {paragraph.truncated ? "…" : ""}
+                      </span>
+                      <small>{paragraph.text_length} characters</small>
+                    </div>
+                    <button
+                      className="outline"
+                      disabled={locked}
+                      onClick={() => setDraft(`Set ${paragraph.id} to `)}
+                    >
+                      Use ID
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
           {Boolean(details?.images.length) && (
             <details className="image-list">
               <summary>Uploaded images ({details?.images.length})</summary>

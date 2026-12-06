@@ -188,7 +188,11 @@ def test_keyless_ui_commands_and_persisted_versions(tmp_path: Path, monkeypatch:
         base = f"/sessions/{session_id}"
         original = _docx("Original")
         assert client.post(f"{base}/upload", files={"file": ("sample.docx", original)}).status_code == 201
-        assert client.get(base).json()["document"]["filename"] == "sample.docx"
+        details = client.get(base).json()
+        assert details["document"]["filename"] == "sample.docx"
+        assert details["paragraphs"] == [{
+            "id": "p_1", "text_preview": "Original", "text_length": 8, "truncated": False,
+        }]
         first = client.post(f"{base}/messages", json={"content": "Set p_1 to First draft"}).json()
         second = client.post(f"{base}/messages", json={"content": 'Replace "draft" with "edition"'}).json()
         versions = [item for item in client.get(f"{base}/messages").json() if item["artifact_id"]]
@@ -198,6 +202,7 @@ def test_keyless_ui_commands_and_persisted_versions(tmp_path: Path, monkeypatch:
         for result, text in ((first, "First draft"), (second, "First edition")):
             artifact = client.get(f"/artifacts/{result['artifact_id']}/download")
             assert Document(BytesIO(artifact.content)).paragraphs[0].text == text
+        assert client.get(base).json()["paragraphs"][0]["text_preview"] == "First edition"
 
 
 def test_citations_follow_their_surviving_markers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

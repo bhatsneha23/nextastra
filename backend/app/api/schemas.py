@@ -21,6 +21,15 @@ class UploadInfo(BaseModel):
     kind: Literal["docx", "image"]
 
 
+class ParagraphReference(BaseModel):
+    """A paragraph ID and a short preview for choosing an edit target."""
+
+    id: str
+    text_preview: str
+    text_length: int
+    truncated: bool
+
+
 class MessageRequest(BaseModel):
     """User instructions for one editing turn."""
 
@@ -67,3 +76,4 @@ class SessionDetails(SessionInfo):
     document: UploadInfo | None = None
     active_version: int | None = None
     images: list[UploadInfo] = Field(default_factory=list)
+    paragraphs: list[ParagraphReference] = Field(default_factory=list)

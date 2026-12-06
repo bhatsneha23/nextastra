@@ -10,12 +10,18 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from backend.app.agents.workflow import build_workflow
+from backend.app.analyzers.docx import load_docx
 from backend.app.api.history import load_history
-from backend.app.api.schemas import CitationInfo, MessageInfo, MessageRequest, MessageResult, SessionDetails, SessionInfo, UploadInfo
+from backend.app.api.schemas import (
+    CitationInfo, MessageInfo, MessageRequest, MessageResult, ParagraphReference, SessionDetails, SessionInfo,
+    UploadInfo,
+)
 from backend.app.api.security import ensure_owner, owner_digest
 from backend.app.api.session_llm import SessionLLM
 from backend.app.api.storage import DOCX_MEDIA_TYPE, UploadError, UploadKind, UploadTooLargeError
 from backend.app.db.models import Artifact, ChatSession, Citation, File, Message, SessionOwner, new_id
+from backend.app.handlers.base import InvalidDocxError
+from backend.app.schemas.blueprint import ParagraphElement
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -95,23 +101,46 @@ def _latest_document(database: Session, session_id: str) -> File | None:
 
 
 @router.get("/sessions/{session_id}", response_model=SessionDetails)
-def get_session(session_id: str, database: Database, owner: Owner) -> SessionDetails:
+def get_session(session_id: str, request: Request, database: Database, owner: Owner) -> SessionDetails:
     """Return the session's active document and available images."""
     session = _session(database, session_id, owner)
     document = _latest_document(database, session_id)
-    images = database.scalars(select(File).where(
-        File.session_id == session_id, File.kind == "image",
-    ).order_by(File.uploaded_at, File.id))
-    active_version = database.scalar(
-        select(Artifact.version).where(
+    latest = database.scalar(
+        select(Artifact).where(
             Artifact.session_id == session_id, Artifact.source_file_id == document.id,
         ).order_by(Artifact.version.desc()).limit(1)
     ) if document is not None else None
+    images = database.scalars(select(File).where(
+        File.session_id == session_id, File.kind == "image",
+    ).order_by(File.uploaded_at, File.id))
+    paragraphs: list[ParagraphReference] = []
+    if document is not None:
+        storage = request.app.state.storage
+        source = (
+            _stored_path(storage.artifacts, latest.stored_name)
+            if latest is not None
+            else _stored_path(storage.files, document.stored_name)
+        )
+        try:
+            _, blueprint, _ = load_docx(source)
+        except (InvalidDocxError, OSError) as exc:
+            raise HTTPException(422, "Could not inspect the current DOCX") from exc
+        paragraph_elements = [
+            element for element in blueprint.elements if isinstance(element, ParagraphElement)
+        ]
+        paragraphs = [
+            ParagraphReference(
+                id=element.id, text_preview=element.text[:180], text_length=len(element.text),
+                truncated=len(element.text) > 180,
+            )
+            for element in paragraph_elements
+        ]
     return SessionDetails(
-        active_version=active_version,
+        active_version=latest.version if latest is not None else None,
         id=session.id, created_at=session.created_at,
         document=UploadInfo(file_id=document.id, filename=document.original_name, kind="docx") if document else None,
         images=[UploadInfo(file_id=item.id, filename=item.original_name, kind="image") for item in images],
+        paragraphs=paragraphs,
     )
 
 

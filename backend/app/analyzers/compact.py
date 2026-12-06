@@ -9,9 +9,14 @@ def _format_key(run: RunInfo) -> tuple[object, ...]:
     return (*run.effective.model_dump().values(), run.underline)
 
 
-def to_compact(blueprint: Blueprint, *, include_stories: bool = False) -> list[dict[str, Any]]:
-    """Project body elements into a small text view with grouped spacing."""
+def to_compact(
+    blueprint: Blueprint, *, include_stories: bool = False, expanded_ids: set[str] | None = None,
+    max_expanded_chars: int = 12_000,
+) -> list[dict[str, Any]]:
+    """Project document elements into a bounded text view with grouped spacing."""
     styles = {style.id: style.effective for style in blueprint.styles}
+    expanded_ids = expanded_ids or set()
+    remaining_expanded_chars = max_expanded_chars
     parents_with_content = {
         parent_id for element in blueprint.elements
         if (parent_id := getattr(element, "parent_id", None)) is not None
@@ -29,9 +34,13 @@ def to_compact(blueprint: Blueprint, *, include_stories: bool = False) -> list[d
     for element in elements:
         style = getattr(element, "style", None)
         text = getattr(element, "text", "")
+        expanded = element.id in expanded_ids and remaining_expanded_chars > 0
         effective = styles.get(style)
         if isinstance(element, ParagraphElement):
-            if not text.strip() and element.id.startswith("p_") and element.id not in parents_with_content:
+            if (
+                not text.strip() and element.id.startswith("p_")
+                and element.id not in parents_with_content and not expanded
+            ):
                 if entries and entries[-1]["type"] == "empty":
                     entries[-1]["count"] += 1
                 else:
@@ -47,8 +56,15 @@ def to_compact(blueprint: Blueprint, *, include_stories: bool = False) -> list[d
         else:
             font = effective.font if effective else None
             size = effective.size_pt if effective else None
-        entries.append({
+        text_limit = min(len(text), remaining_expanded_chars) if expanded else 120
+        compact_text = text[:text_limit]
+        if expanded:
+            remaining_expanded_chars -= len(compact_text)
+        entry = {
             "id": element.id, "type": element.type, "style": style,
-            "font": font, "size_pt": size, "text": text[:120],
-        })
+            "font": font, "size_pt": size, "text": compact_text,
+        }
+        if len(compact_text) < len(text):
+            entry["text_truncated"] = True
+        entries.append(entry)
     return entries

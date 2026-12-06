@@ -38,12 +38,16 @@ test("creates a session, uploads, sends two edits, and shows saved versions and 
       document: null,
       active_version: null,
       images: [],
+      paragraphs: [],
     })
     .mockResolvedValue({
       ...session,
       document,
       active_version: null,
       images: [],
+      paragraphs: [
+        { id: "p_1", text_preview: "Original text", text_length: 13, truncated: false },
+      ],
     });
   vi.mocked(api.upload).mockResolvedValue(document);
   vi.mocked(api.send).mockResolvedValue({ reply: "Saved", errors: [] });
@@ -79,11 +83,15 @@ test("creates a session, uploads, sends two edits, and shows saved versions and 
   const file = new File(["docx"], "sample.docx");
   await user.upload(screen.getByLabelText("DOCX file"), file);
   await screen.findByText("sample.docx");
-  expect(api.upload).toHaveBeenCalledWith(session.id, file, "docx");
+  await user.click(screen.getByRole("button", { name: "Use ID" }));
+  expect(
+    screen.getByLabelText<HTMLTextAreaElement>("Editing instructions").value,
+  ).toBe("Set p_1 to ");
   await user.type(
     screen.getByLabelText("Editing instructions"),
-    "Set p_1 to Draft",
+    "Draft",
   );
+  expect(api.upload).toHaveBeenCalledWith(session.id, file, "docx");
   await user.click(screen.getByRole("button", { name: "Send instructions" }));
   expect(
     (
@@ -114,6 +122,9 @@ test("uses the session image upload and displays upload and persisted edit error
     document,
     active_version: null,
     images: [],
+    paragraphs: [
+      { id: "p_1", text_preview: "Original", text_length: 8, truncated: false },
+    ],
   });
   vi.mocked(api.messages)
     .mockResolvedValueOnce([])

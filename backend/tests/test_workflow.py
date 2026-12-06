@@ -59,6 +59,29 @@ def test_workflow_edits_copy_and_sends_compact_view(source_doc: Path, tmp_path: 
     assert "blueprint" not in llm.payloads[0]
 
 
+def test_workflow_expands_only_explicitly_targeted_paragraphs(source_doc: Path, tmp_path: Path) -> None:
+    """Give the planner full bounded text for named targets, not the full blueprint."""
+    document = Document(source_doc)
+    document.paragraphs[0].text = "Target paragraph. " * 80
+    document.add_paragraph("Other paragraph. " * 80)
+    document.save(source_doc)
+    output = tmp_path / "output.docx"
+    llm = RecordingLLM([_plan()])
+
+    result = build_workflow(llm).invoke({
+        "file_path": source_doc, "output_path": output,
+        "user_request": "Rewrite p_1 in clearer language",
+    })
+
+    assert result["errors"] == []
+    document_view = llm.payloads[0]["document"]
+    assert len(document_view[0]["text"]) > 120
+    assert "text_truncated" not in document_view[0]
+    assert len(document_view[1]["text"]) == 120
+    assert document_view[1]["text_truncated"] is True
+    assert "blueprint" not in llm.payloads[0]
+
+
 def test_workflow_retries_with_json_and_validation_feedback(source_doc: Path, tmp_path: Path) -> None:
     """Retry malformed JSON and invalid target IDs before applying a good plan."""
     llm = RecordingLLM(["{broken", _plan("p_99"), _plan()])

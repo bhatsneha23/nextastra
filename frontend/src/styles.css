@@ -234,6 +234,60 @@ summary:focus-visible {
 .image-list code {
   user-select: all;
 }
+.paragraph-list {
+  margin: 9px 0 0;
+  padding: 10px 12px;
+  border: 1px solid #e1e6f2;
+  border-radius: 10px;
+  background: #fff;
+  color: #465373;
+  font-size: 13px;
+}
+.paragraph-list summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+.paragraph-list > p {
+  margin: 7px 0;
+  color: #586581;
+  font-size: 12px;
+}
+.paragraph-list ul {
+  display: grid;
+  gap: 6px;
+  max-height: 220px;
+  overflow: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.paragraph-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 0;
+  border-top: 1px solid #edf0f5;
+}
+.paragraph-preview {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 2px 9px;
+}
+.paragraph-preview code {
+  color: #4c37c0;
+  font-weight: 700;
+}
+.paragraph-preview span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.paragraph-preview small {
+  grid-column: 2;
+  color: #66728d;
+}
 .scroll-area {
   flex: 1;
   display: flex;

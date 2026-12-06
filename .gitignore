@@ -19,3 +19,12 @@ blueprint.json
 frontend/dist/
 
 samples/generated/
+
+~$*
+edited.docx
+my_plan.json
+blueprint.json
+uploads/
+*.db
+
+.env

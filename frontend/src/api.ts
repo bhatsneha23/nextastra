@@ -11,10 +11,17 @@ export type Upload = {
   filename: string;
   kind: "docx" | "image";
 };
+export type ParagraphReference = {
+  id: string;
+  text_preview: string;
+  text_length: number;
+  truncated: boolean;
+};
 export type SessionDetails = Session & {
   document: Upload | null;
   active_version: number | null;
   images: Upload[];
+  paragraphs: ParagraphReference[];
 };
 export type Message = {
   id: number;
