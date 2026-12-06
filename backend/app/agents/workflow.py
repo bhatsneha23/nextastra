@@ -7,6 +7,7 @@ from typing import NotRequired, TypedDict
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 
+from backend.app.agents.format_scope import check_format_scope
 from backend.app.agents.llm import LLMClient, LLMError, parse_plan
 from backend.app.analyzers.docx import load_docx
 from backend.app.analyzers.compact import to_compact
@@ -35,7 +36,12 @@ Prior turns are context for interpreting the current request. Do not repeat prio
 When an element has text_truncated=true, only use the visible excerpt; do not infer omitted text.
 Allowed actions: set_text, replace_text, replace_with_image, replace_image,
 insert_paragraph_after, delete_element, set_table_cell, add_table_row,
-set_header_text, set_footer_text. Table indexes are zero-based.
+set_header_text, set_footer_text, set_text_format. Table indexes are zero-based.
+For set_text_format, use a body paragraph ID and optional unique literal text, or explicit
+built-in Word heading levels selected by the user. Do not infer a level, page, or target.
+For a request explicitly covering all headings, select the built-in heading levels present
+in the compact view. If a target is ambiguous or unsupported, return clarification_required
+with a brief explanation and no actions.
 During research, cite supplied sources in generated factual text using markers like [C1].
 Never invent a citation ID. The application will add a Sources paragraph if requested.
 For image actions use only a supplied image reference. Do not guess a file path.
@@ -78,6 +84,7 @@ class WorkflowState(TypedDict, total=False):
     research_text: list[dict[str, str]]
     image_refs: list[str]
     source_filename: str
+    formatted_element_ids: list[str]
     needs_research: bool
     prior_citations: list[Citation]
     researched: bool
@@ -101,7 +108,7 @@ def _analyze(state: WorkflowState) -> WorkflowState:
     return {
         "blueprint": blueprint,
         "compact_view": to_compact(blueprint, include_stories=True, expanded_ids=expanded_ids),
-        "errors": [], "retry_count": 0, "citations": [],
+        "errors": [], "retry_count": 0, "citations": [], "formatted_element_ids": [],
     }
 
 
@@ -159,10 +166,10 @@ def _apply(state: WorkflowState) -> WorkflowState:
     if output.exists():
         return {"errors": ["The output version already exists"]}
     try:
-        get_handler(source).apply_edits(source, output, state["edit_plan"])
+        formatted = get_handler(source).apply_edits(source, output, state["edit_plan"])
     except (DocxEditError, InvalidDocxError, OSError) as exc:
         return {"errors": [str(exc)]}
-    return {}
+    return {"formatted_element_ids": formatted}
 
 
 def _validate_output(state: WorkflowState) -> WorkflowState:
@@ -214,6 +221,10 @@ def build_workflow(
         plan = state.get("edit_plan")
         if plan is None:
             return {}
+        if plan.clarification_required:
+            return {"errors": [plan.clarification_required]}
+        if error := check_format_scope(state["user_request"], state["compact_view"], plan):
+            return {"errors": [error]}
         prepared = _prepare_research_plan(plan, state)
         if prepared.get("errors"):
             return prepared
@@ -227,6 +238,8 @@ def build_workflow(
         """Retry invalid plans at most twice before exposing the final errors."""
         if not state["errors"]:
             return "apply"
+        if state.get("edit_plan") is not None and state["edit_plan"].clarification_required:
+            return "stop"
         return "plan_edits" if state["retry_count"] < MAX_RETRIES else "stop"
 
     graph = StateGraph(WorkflowState)

@@ -1,12 +1,15 @@
 from backend.app.appliers.docx_applier import TARGET_TYPES
-from backend.app.appliers.errors import InvalidImageError
+from backend.app.appliers.errors import InvalidImageError, InvalidTargetError
+from backend.app.appliers.text_format import resolve_text_targets
 from backend.app.appliers.images import image_stream
 from backend.app.schemas.blueprint import Blueprint, ImageElement, StoryParagraph, TextboxElement
-from backend.app.schemas.edit_plan import EditPlan, ReplaceImage, ReplaceWithImage
+from backend.app.schemas.edit_plan import EditPlan, ReplaceImage, ReplaceWithImage, SetTextFormat
 
 
 def validate_edit_plan(blueprint: Blueprint, plan: EditPlan) -> list[str]:
     """Check original targets, read-only content, images, and the deletion limit."""
+    if plan.clarification_required:
+        return [plan.clarification_required]
     targets = {element.id: element for element in blueprint.elements}
     for section in blueprint.sections:
         for story in (*section.headers.values(), *section.footers.values()):
@@ -25,6 +28,14 @@ def validate_edit_plan(blueprint: Blueprint, plan: EditPlan) -> list[str]:
     errors = []
     deleted: set[str] = set()
     for index, action in enumerate(plan.actions, start=1):
+        if isinstance(action, SetTextFormat):
+            try:
+                resolved = resolve_text_targets(blueprint, action)
+                if deleted.intersection(resolved):
+                    errors.append(f"Action {index} (set_text_format): a target was already removed")
+            except InvalidTargetError as exc:
+                errors.append(f"Action {index} (set_text_format): {exc}")
+            continue
         identifier = action.element_id
         element = targets.get(identifier)
         prefix = f"Action {index} ({action.action}, {identifier})"

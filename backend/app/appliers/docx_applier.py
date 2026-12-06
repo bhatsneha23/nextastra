@@ -22,11 +22,12 @@ from backend.app.appliers.images import image_stream, replace_inline
 from backend.app.appliers.paragraphs import (
     replace_paragraph_text, reset_paragraph, set_paragraph_text, strip_paragraph_identity,
 )
+from backend.app.appliers.text_format import format_paragraph, resolve_text_targets
 from backend.app.handlers.base import ElementMap
 from backend.app.schemas.blueprint import Blueprint
 from backend.app.schemas.edit_plan import (
     AddTableRow, DeleteElement, EditAction, EditPlan, InsertParagraphAfter, ReplaceImage,
-    ReplaceText, ReplaceWithImage, SetFooterText, SetHeaderText, SetTableCell, SetText,
+    ReplaceText, ReplaceWithImage, SetFooterText, SetHeaderText, SetTableCell, SetText, SetTextFormat,
 )
 
 TARGET_TYPES = {
@@ -178,22 +179,34 @@ def apply_action(
         node.addnext(clone)
 
 
-def apply_plan(document: Document, ids: ElementMap, plan: EditPlan) -> None:
+def apply_plan(document: Document, ids: ElementMap, plan: EditPlan, blueprint: Blueprint) -> list[str]:
     """Apply a complete plan to an in-memory original document tree."""
+    if plan.clarification_required:
+        raise InvalidTargetError(plan.clarification_required)
     stories = {document.element: document.part}
     stories.update({
         part.element: part for part in document.part.related_parts.values()
         if isinstance(part, StoryPart)
     })
+    formatted: dict[str, None] = {}
     for action in plan.actions:
-        apply_action(action, document, ids, stories, plan.allow_field_overwrite)
+        if not isinstance(action, SetTextFormat):
+            apply_action(action, document, ids, stories, plan.allow_field_overwrite)
+            continue
+        for identifier in resolve_text_targets(blueprint, action):
+            node = ids.get(identifier)
+            if node is None or _root(node) is not document.element:
+                raise UnknownTargetError(f"Unknown or deleted target: {identifier}")
+            if format_paragraph(Paragraph(node, document), action):
+                formatted[identifier] = None
+    return [identifier for identifier in formatted if identifier in ids]
 
 
 def apply_edits(
     input_path: str | Path, edit_plan: EditPlan, output_path: str | Path, *,
     check_plan: Callable[[Blueprint, EditPlan], list[str]] | None = None,
     check_output: Callable[[Document, Path], list[str]] | None = None,
-) -> None:
+) -> list[str]:
     """Apply edits atomically to a separate output, keeping input bytes unchanged."""
     source, output = Path(input_path), Path(output_path)
     if output.suffix.lower() != ".docx":
@@ -205,7 +218,7 @@ def apply_edits(
         errors = check_plan(blueprint, edit_plan)
         if errors:
             raise DocxEditError("\n".join(errors))
-    apply_plan(document, ids, edit_plan)
+    formatted = apply_plan(document, ids, edit_plan, blueprint)
     try:
         with TemporaryDirectory(prefix=".docx-edit-", dir=output.parent) as directory:
             staging = Path(directory) / "edited.docx"
@@ -217,3 +230,4 @@ def apply_edits(
             staging.replace(output)
     except OSError as exc:
         raise DocxEditError(f"Cannot save DOCX output: {output}") from exc
+    return formatted

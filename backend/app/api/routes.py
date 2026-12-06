@@ -237,6 +237,7 @@ def send_message(
         "prior_citations": prior_citations,
     })
     errors = result["errors"]
+    formatted = [] if errors else result.get("formatted_element_ids", [])
     citations = [] if errors else [CitationInfo.model_validate(item) for item in result.get("citations", [])]
     if errors:
         reply = "The edit could not be completed. " + " ".join(errors)
@@ -244,6 +245,10 @@ def send_message(
         logger.info("Edit rejected after %s planning retries", result.get("retry_count", 0))
     elif result["edit_plan"].actions:
         reply = f"Saved the edited document as version {version}."
+        if formatted:
+            reply += " Text formatting changed in: " + ", ".join(formatted) + "."
+        elif any(action.action == "set_text_format" for action in result["edit_plan"].actions):
+            reply += " No direct text formatting needed to change."
     else:
         reply = f"No changes were proposed. Saved a copy as version {version}."
 
@@ -271,7 +276,7 @@ def send_message(
 
     return MessageResult(
         reply=reply, artifact_id=None if errors else artifact_id,
-        version=None if errors else version, citations=citations, errors=errors,
+        version=None if errors else version, citations=citations, errors=errors, formatted_element_ids=formatted,
     )
 
 

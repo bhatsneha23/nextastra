@@ -21,3 +21,9 @@
 | 4. Deployment and security | Complete | Tests cover owner isolation, CORS/origin checks, and fixed-length and streamed request limits. Windows runtime and a live PostgreSQL server were not tested. |
 
 Final verification on Linux: 51 pytest tests passed, 2 frontend tests passed, the TypeScript/Vite build passed, and a production HTTP smoke test served the UI and downloaded both DOCX versions.
+
+## DOCX formatting milestones
+
+Milestone 1 adds direct font size, RGB color, bold, and italic for explicit body paragraphs, unique exact passages, and selected built-in Word heading levels. The API reports changed paragraph IDs. Paragraph layout, section layout, table formatting, and image formatting milestones remain pending.
+
+Verification: 68 backend tests passed, 2 frontend tests passed, and the production build succeeded. Rendered positioning was not tested.

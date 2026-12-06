@@ -20,6 +20,7 @@ class StyleInfo(FontFormatting):
     name: str
     kind: Literal["paragraph", "character", "table"]
     based_on: str | None = None
+    heading_level: int | None = None
     effective: FontFormatting = Field(default_factory=FontFormatting)
 
 

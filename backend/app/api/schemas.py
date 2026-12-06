@@ -68,6 +68,7 @@ class MessageResult(BaseModel):
     version: int | None = None
     citations: list[CitationInfo] = Field(default_factory=list)
     errors: list[str] = Field(default_factory=list)
+    formatted_element_ids: list[str] = Field(default_factory=list)
 
 
 class SessionDetails(SessionInfo):

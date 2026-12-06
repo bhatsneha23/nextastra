@@ -544,3 +544,10 @@ summary:focus-visible {
     padding-bottom: 16px;
   }
 }
+
+.command-help {
+  margin: 6px 0 0;
+  color: #596682;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}

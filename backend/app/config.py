@@ -8,10 +8,14 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     """Read local configuration from the environment or an optional .env file."""
 
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
+    model_config = SettingsConfigDict(
+        env_file=".env", env_file_encoding="utf-8", hide_input_in_errors=True,
+    )
     database_url: str = "sqlite:///./app.db"
-    llm_provider: Literal["fake", "openai"] = "fake"
+    llm_provider: Literal["fake", "openai", "gemini"] = "fake"
     openai_api_key: SecretStr | None = None
+    gemini_api_key: SecretStr | None = None
+    gemini_model: str | None = None
     embedding_provider: Literal["hashed", "openai"] = "hashed"
     openai_embedding_model: str = "text-embedding-3-small"
     openai_model: str = "gpt-4o-mini"

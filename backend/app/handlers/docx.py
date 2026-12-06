@@ -16,9 +16,9 @@ class DocxHandler(DocumentHandler):
         """Inspect a Word document."""
         return analyze_docx(path)
 
-    def apply_edits(self, source: Path, output: Path, plan: EditPlan) -> None:
+    def apply_edits(self, source: Path, output: Path, plan: EditPlan) -> list[str]:
         """Apply an edit plan and write a distinct DOCX file."""
-        apply_edits(source, plan, output, check_plan=self.validate_edit_plan, check_output=compare_output)
+        return apply_edits(source, plan, output, check_plan=self.validate_edit_plan, check_output=compare_output)
 
     def validate_edit_plan(self, blueprint: Blueprint, plan: EditPlan) -> list[str]:
         """Find issues before applying a DOCX edit plan."""
