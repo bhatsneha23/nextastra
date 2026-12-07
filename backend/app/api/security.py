@@ -37,6 +37,7 @@ class RequestProtection:
     def __init__(self, app: ASGIApp, *, max_upload_bytes: int, cors_origins: list[str]) -> None:
         """Set the envelope limit and trusted cross-origin browser clients."""
         self.app = app
+        # Multipart boundaries and form fields add bytes beyond the uploaded file itself.
         self.upload_envelope_bytes = max_upload_bytes + 64 * 1024
         self.allowed_origins = frozenset(cors_origins)
 

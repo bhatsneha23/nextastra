@@ -1,6 +1,20 @@
 # Nextastra Document Studio
 
-Edit DOCX files in a browser conversation. Nextastra keeps the uploaded original and saves each successful edit as a separate download. Local mode works without API keys.
+Nextastra Document Studio currently has two work modes:
+
+- **DOCX**: upload a Word document, use chat-style local commands or a configured model, and download saved versions. The uploaded source stays unchanged.
+- **PPTX**: upload and inspect a PowerPoint, then use explicit local commands to edit slide text, text formatting, or delete a slide. Each edit returns a downloadable copy.
+
+The DOCX workflow stores sessions and versions in the configured database. PPTX uploads and edits are currently held in the browser page and are not restored after a reload or session switch. PPTX commands are exact commands, not open-ended natural-language requests.
+
+## What works today
+
+| Mode | Implemented | Not implemented in this version |
+| --- | --- | --- |
+| DOCX | Paragraph text edits, unique phrase replacement, supported run formatting, uploads, chat history, and versioned downloads. | Arbitrary formatting/layout operations such as margins, borders, and full-page layout editing. |
+| PPTX | Slide/title/shape/text analysis; direct text-formatting summaries; text replacement in a text shape; font, size, text color, bold, italic; delete a slide while retaining at least one slide. | Page-layout or slide-master editing, chart/animation editing, and persistent PPTX versions. |
+
+PPTX output is round-tripped through `python-pptx`; check edited files in PowerPoint, especially if they contain complex or unsupported elements.
 
 ## Setup
 
@@ -42,7 +56,7 @@ From the repository root, run `python scripts/generate_demo.py` to generate a sy
 2. Send `Set p_2 to First draft`. Download version 1 from the assistant reply.
 3. Send `Replace "draft" with "edition"`. Download version 2. Version 1 remains downloadable, and the uploaded source stays byte-for-byte unchanged.
 
-The session shows body paragraph IDs with short previews; **Use ID** starts a `Set p_N to ` instruction for that paragraph. Local mode supports `Set p_N to text` and `Replace "old" with "new" in p_N`. Omit the paragraph ID for a replacement only when the compact view identifies one matching paragraph. When an instruction names a paragraph ID, the planner's compact view includes up to 12,000 combined characters of explicitly targeted text; other paragraph text remains shortened. The local planner returns a clear error for instructions outside the supported commands. For broader edits, configure OpenAI. Image uploads accept PNG and JPEG and provide a session-scoped file ID for model or scripted plans.
+The session shows body paragraph IDs with short previews; **Use ID** starts a `Set p_N to ` instruction for that paragraph. Local mode supports `Set p_N to text` and `Replace "old" with "new" in p_N`. Omit the paragraph ID for a replacement only when the compact view identifies one matching paragraph. When an instruction names a paragraph ID, the planner's compact view includes up to 12,000 combined characters of explicitly targeted text; other paragraph text remains shortened. The local planner returns a clear error for instructions outside the supported commands. For model-driven DOCX planning, configure OpenAI or Gemini. Image uploads accept PNG and JPEG and provide a session-scoped file ID for model or scripted plans.
 
 The same workflow is available with curl from Bash. Run commands from the repository root after starting the backend. The cookie jar holds the browser-equivalent ownership credential.
 
@@ -71,7 +85,9 @@ Copy `.env.example` to `.env` if you want to change the defaults. Keep API keys 
 | --- | --- |
 | `DATABASE_URL` | `sqlite:///./app.db`. Also accepts a PostgreSQL connection URL. |
 | `STORAGE_DIR`, `MAX_UPLOAD_BYTES` | `uploads` and 10 MiB per file. Use persistent storage for deployments. |
-| `LLM_PROVIDER`, `OPENAI_API_KEY`, `OPENAI_MODEL` | Keyless local editing by default. Set `LLM_PROVIDER=openai` and a key for model-driven editing. |
+| `LLM_PROVIDER` | `fake` uses the keyless local command planner. `openai` and `gemini` use their configured model providers for DOCX planning. |
+| `OPENAI_API_KEY`, `OPENAI_MODEL` | OpenAI provider settings. |
+| `GEMINI_API_KEY`, `GEMINI_MODEL` | Gemini provider settings. |
 | `FAKE_EDIT_PLAN` | Optional scripted JSON plan for a keyless test or demo. |
 | `EMBEDDING_PROVIDER`, `OPENAI_EMBEDDING_MODEL` | Local hashed vectors by default. Set `EMBEDDING_PROVIDER=openai` and a key for semantic retrieval with 512-dimensional vectors. |
 | `TAVILY_API_KEY` | Opt into web search. The default fake performs no web requests. |
@@ -94,28 +110,33 @@ The analyzer can use LibreOffice for approximate page estimates when available. 
 
 See [Architecture](docs/architecture.md) for the workflow and conversation rules and [Deployment](docs/deployment.md) for ownership, retention, and hosting.
 
-## Text and heading formatting
+## DOCX text and heading formatting
 
-Local commands accept `size` in half-point increments, `color` as six-digit RGB, and `bold` and `italic` as `true` or `false`. Omitted properties keep their existing values.
+With the keyless local planner, DOCX chat accepts the following exact command forms. DOCX `size` values use half-point increments; colors are six-digit RGB; `bold` and `italic` accept `true` or `false`.
 
-- `Format p_5 size=14 bold=false` applies to the text runs of one body paragraph.
-- `Format p_5 text "unique phrase" italic=true color=#254678` applies to one exact, case-sensitive match in that paragraph, including matches across plain runs.
-- `Format headings 1,2 size=18` applies to body paragraphs with the selected built-in Word styles. `Format all headings bold=true` selects every built-in Heading 1 through Heading 9 level used by a nonempty body paragraph in the document.
+- `Set p_2 to Revised paragraph text` replaces the paragraph's text.
+- `Replace "draft" with "final" in p_2` replaces the exact, case-sensitive phrase in that paragraph. The `in p_N` part may be omitted only if exactly one paragraph matches.
 
-Use `python scripts/analyze.py input.docx --compact` to locate paragraph IDs and heading levels. The `set_text_format` plan action takes a `paragraph` target with an `element_id` and optional `text`, or a `heading_styles` target with explicit `levels`. The assistant reply and API `formatted_element_ids` identify the paragraphs whose direct formatting changed.
+- `Format p_5 size=14 bold=false` applies formatting to all text runs in one body paragraph.
+- `Format p_5 text "unique phrase" italic=true color=#254678` applies formatting to one exact, case-sensitive text match in that paragraph.
+- `Format headings 1,2 size=18` formats paragraphs using the selected built-in Word heading styles.
+- `Format all headings bold=true` formats the built-in heading levels present in the document.
 
-Heading commands apply direct run formatting. Shared style definitions, derived custom styles, and unselected heading levels stay in place. Formatting targets are limited to body paragraphs. Headers, footers, tables, text boxes, fields, wrapped content, page-based selections, and splitting runs with non-text content are outside this operation. The command returns an error when a selection cannot be resolved safely. The saved DOCX is reopened and structurally validated. Size and emphasis changes can reflow text, and rendered positions are not verified. Arbitrary natural-language interpretation requires a configured model.
-<<<<<<< HEAD
+Supported local DOCX formatting properties are `size`, `color`, `bold`, and `italic`. Font family changes are not part of the local DOCX command set. Use `python scripts/analyze.py input.docx --compact` to locate paragraph IDs and heading levels. The `set_text_format` plan action takes a paragraph target with an `element_id` and optional `text`, or a heading-styles target with explicit levels. 
+
+Heading commands apply direct run formatting to body paragraphs. Shared style definitions, headers, footers, tables, text boxes, and page layout are not formatted by these local commands. Size and emphasis changes can reflow text; rendered positions are not verified. In keyless mode, unsupported commands return an error. Configuring OpenAI or Gemini enables model-driven DOCX planning; it does not add unsupported editing actions.
 
 ## PPTX analysis and basic edits
 
-Choose **DOCX** or **PPTX** in the left-side work-mode switch. The PPTX mode has a separate upload flow and bottom edit-instructions bar. Upload a `.pptx` to inspect slide numbers and titles, plus each shape's ID, name, type, text preview, and direct run formatting. The command field supports these keyless local edits:
+Choose **DOCX** or **PPTX** in the left-side work-mode switch. In PPTX mode, click **Upload PPTX**. The report shows slide numbers and title placeholders, top-level shape IDs, names, types, text previews, and distinct direct run-formatting values when present. Shape IDs are scoped to their slide. Unset formatting can be inherited from a theme or layout.
 
-- `Delete slide 3` (the presentation must retain at least one slide)
-- `Set slide 1 shape 3 to Updated title`
-- `Format title slide 1 size=28 color=#254678 bold=true`
-- `Format slide 1 shape 4 font="Aptos Display" size=18 italic=true`
+The bottom PPTX instruction bar accepts one exact command per edit:
 
-Formatting options are `font`, `size` (points), `color` (six-digit RGB), `bold`, and `italic`. Analysis shows direct run formatting when present; unset values can come from the theme or layout. Shape IDs are shown in the analysis and are scoped to each slide. Each edit returns a downloadable `.pptx`; subsequent edits in the current page build on the latest result. Files and analysis are not persisted after reloading or switching sessions. Replacing all text in a shape may reset its direct run formatting; apply a `Format` command afterward if needed. This proof of concept does not edit page layouts, slide masters, charts, or animations. Complex presentations should be checked for unsupported PowerPoint content after round-tripping. Install updated dependencies with `python -m pip install -r requirements.txt`.
-=======
->>>>>>> origin/main
+- `Delete slide 3` deletes slide 3. Slide numbering starts at 1, invalid numbers are rejected, and the last remaining slide cannot be deleted.
+- `Set slide 1 shape 3 to Updated title` replaces all text in that text-box or placeholder shape.
+- `Format title slide 1 size=28 color=#254678 bold=true` formats the title placeholder on slide 1.
+- `Format slide 1 shape 4 font="Aptos Display" size=18 italic=true` formats the text in a selected shape. For font names containing spaces, use quotes.
+
+PPTX formatting options are `font`, `size` (1–400 points), `color` (six-digit RGB), `bold`, and `italic`. A successful edit updates the in-page preview and returns a downloadable `.pptx`; edits in the same page use the latest result as their input. The original upload is not modified. PPTX files and edits are not saved to the database and are lost from the current page after a reload or session switch.
+
+PPTX text replacement currently supports text-box and placeholder shapes. Formatting supports text runs in text shapes and table shapes; it does not edit table cell text. Replacing all text in a shape may reset that shape's direct run formatting, so apply a `Format` command afterward if needed. Page layouts, slide masters, charts, animations, and image editing are not implemented. Inspect generated files in PowerPoint, since round-tripping may affect unsupported presentation features.

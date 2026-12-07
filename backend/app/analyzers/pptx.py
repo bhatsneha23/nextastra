@@ -20,6 +20,7 @@ class PptxTooLargeError(ValueError):
     """The upload or expanded presentation exceeds the analysis limits."""
 
 
+# Bound archive expansion and analysis output for user-supplied presentations.
 MAX_ARCHIVE_ENTRIES = 10_000
 MAX_SLIDES = 500
 MAX_SHAPES = 10_000
@@ -216,6 +217,7 @@ def apply_pptx_command(data: bytes, command: str, *, max_upload_bytes: int) -> b
         if len(slides) == 1:
             raise InvalidPptxError("A presentation must keep at least one slide")
         slide_id = slides[slide_number - 1]
+        # python-pptx has no public slide-removal API; remove both references to avoid an orphaned slide part.
         presentation.part.drop_rel(slide_id.rId)
         slides.remove(slide_id)
     elif match := SET_SHAPE_TEXT.fullmatch(command.strip()):

@@ -147,6 +147,7 @@ export function App() {
 
   useEffect(
     () => () => {
+      // Revoke the old in-memory download when a new PPTX version replaces it.
       if (pptxDownloadUrl) URL.revokeObjectURL(pptxDownloadUrl);
     },
     [pptxDownloadUrl],
