@@ -8,10 +8,12 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     """Read local configuration from the environment or an optional .env file."""
 
+    # Avoid echoing potentially sensitive settings in validation errors.
     model_config = SettingsConfigDict(
         env_file=".env", env_file_encoding="utf-8", hide_input_in_errors=True,
     )
     database_url: str = "sqlite:///./app.db"
+    # Keep local runs keyless; external model and embedding providers are opt-in.
     llm_provider: Literal["fake", "openai", "gemini"] = "fake"
     openai_api_key: SecretStr | None = None
     gemini_api_key: SecretStr | None = None
@@ -37,6 +39,7 @@ class Settings(BaseSettings):
 
         for origin in origins:
             url = urlsplit(origin)
+            # RequestProtection compares origins literally, so require a canonical lowercase authority.
             if (url.scheme not in {"http", "https"} or not url.hostname or url.username
                     or url.path or url.query or url.fragment or "*" in origin or url.netloc != url.netloc.lower()):
                 raise ValueError("CORS_ORIGINS must contain explicit HTTP origins without paths")

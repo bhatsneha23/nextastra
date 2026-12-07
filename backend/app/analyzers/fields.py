@@ -13,6 +13,7 @@ def _placeholder(instruction: str) -> str:
 def field_display(paragraph: _Element) -> tuple[str, bool]:
     """Read visible text and replace simple and complex fields with placeholders."""
     text: list[str] = []
+    # Complex fields can nest; keep their instructions while ignoring cached display results.
     instructions: list[list[str]] = []
     contains_fields = False
 

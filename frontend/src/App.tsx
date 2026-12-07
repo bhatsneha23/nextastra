@@ -572,7 +572,6 @@ export function App() {
           )}
         </div>
 
-<<<<<<< HEAD
         {docxMode && (
           <footer className="composer-area">
             <form className="composer" onSubmit={send} ref={form}>
@@ -654,42 +653,6 @@ export function App() {
             </form>
           </footer>
         )}
-=======
-        <footer className="composer-area">
-          <form className="composer" onSubmit={send} ref={form}>
-            <label htmlFor="edit-instructions">Editing instructions</label>
-            <div className="composer-input">
-              <textarea
-                id="edit-instructions"
-                value={draft}
-                aria-describedby={details?.document ? "edit-command-help" : undefined}
-                maxLength={12000}
-                rows={2}
-                onChange={(event) => setDraft(event.target.value)}
-                onKeyDown={shortcuts}
-                placeholder={
-                  details?.document
-                    ? 'Example: Replace "draft" with "final" in p_1'
-                    : "Upload a DOCX to begin"
-                }
-                disabled={!details?.document || locked}
-              />
-              <button
-                className="send"
-                aria-label="Send instructions"
-                disabled={!details?.document || !draft.trim() || locked}
-              >
-                <ArrowUp size={21} />
-              </button>
-            </div>
-            {details?.document && (
-              <p className="command-help" id="edit-command-help">
-                Format p_1 size=14 · Format headings 1,2 bold=true
-              </p>
-            )}
-          </form>
-        </footer>
->>>>>>> origin/main
         <input
           hidden
           type="file"

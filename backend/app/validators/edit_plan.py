@@ -64,6 +64,7 @@ def validate_edit_plan(blueprint: Blueprint, plan: EditPlan) -> list[str]:
             deleted.add(identifier)
             deleted.update(dependents)
     deleted_count = len(body_ids & deleted)
+    # Refuse plans that could accidentally remove a substantial part of the document.
     if deleted_count * 10 > len(body_ids) * 3:
         errors.append(
             f"Plan deletes {deleted_count} of {len(body_ids)} non-empty body elements. "

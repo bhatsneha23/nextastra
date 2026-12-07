@@ -37,6 +37,7 @@ def create_app(settings: Settings | None = None, *, llm: LLMClient | None = None
     application = FastAPI(title="Document Studio POC", lifespan=lifespan)
     application.state.settings = config
     application.add_api_route("/health", health, methods=["GET"])
+    # Keep root-level routes for the existing frontend while also exposing /api paths.
     application.include_router(router, prefix="/api")
     application.include_router(router, include_in_schema=False)
     application.add_middleware(

@@ -199,6 +199,7 @@ def upload_file(
         database.commit()
     except (SQLAlchemyError, HTTPException):
         database.rollback()
+        # File storage and the database cannot share a transaction; remove the orphaned upload.
         path.unlink(missing_ok=True)
         raise
     return UploadInfo(file_id=record.id, filename=filename, kind=kind)

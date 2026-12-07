@@ -16,6 +16,7 @@ def to_compact(
     """Project document elements into a bounded text view with grouped spacing."""
     styles = {style.id: style.effective for style in blueprint.styles}
     expanded_ids = expanded_ids or set()
+    # All explicitly expanded targets share one cap so planner context stays bounded.
     remaining_expanded_chars = max_expanded_chars
     heading_levels = {style.id: style.heading_level for style in blueprint.styles if style.heading_level is not None}
     parents_with_content = {

@@ -56,6 +56,7 @@ def _validate_docx(path: Path, limit: int) -> None:
             entries = archive.infolist()
             if "word/document.xml" not in archive.namelist():
                 raise UploadError("The ZIP does not contain word/document.xml")
+            # Bound both ZIP metadata and expanded bytes to limit archive-bomb processing.
             if len(entries) > 10_000 or sum(entry.file_size for entry in entries) > limit * 20:
                 raise UploadTooLargeError("The expanded DOCX exceeds the archive size limit")
             if any(entry.flag_bits & 1 for entry in entries):

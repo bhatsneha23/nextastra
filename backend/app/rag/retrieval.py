@@ -132,6 +132,7 @@ class PineconeVectorStore:
                             "/vectors/upsert", json={"namespace": namespace, "vectors": vectors[offset:offset + 100]},
                         )
                         response.raise_for_status()
+                    # Pinecone indexing is eventually consistent; retry briefly before reporting no matches.
                     for delay in (0, 0.5, 1.0):
                         sleep(delay)
                         response = client.post("/query", json={

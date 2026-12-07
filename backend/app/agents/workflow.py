@@ -209,6 +209,7 @@ def build_workflow(
             "errors": state["errors"], "research": state.get("research_text", []),
             "image_refs": state.get("image_refs", []),
         }
+        # Count the prior planning/validation failure as a retry before asking again.
         retries = int(bool(state["errors"])) + state["retry_count"]
         try:
             plan = parse_plan(llm.plan(SYSTEM_PROMPT, json.dumps(payload, ensure_ascii=False)))
