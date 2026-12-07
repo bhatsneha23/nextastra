@@ -1,24 +1,30 @@
 import logging
 from collections.abc import Iterator
+from io import BytesIO
 from pathlib import Path
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, File as UploadField, Form, HTTPException, Request, Response, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from sqlalchemy import select, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from backend.app.agents.workflow import build_workflow
 from backend.app.analyzers.docx import load_docx
+from backend.app.analyzers.pptx import (
+    InvalidPptxError, PptxTooLargeError, analyze_pptx, apply_pptx_command,
+)
 from backend.app.api.history import load_history
 from backend.app.api.schemas import (
-    CitationInfo, MessageInfo, MessageRequest, MessageResult, ParagraphReference, SessionDetails, SessionInfo,
-    UploadInfo,
+    CitationInfo, MessageInfo, MessageRequest, MessageResult, ParagraphReference, PptxAnalysisInfo,
+    SessionDetails, SessionInfo, UploadInfo,
 )
 from backend.app.api.security import ensure_owner, owner_digest
 from backend.app.api.session_llm import SessionLLM
-from backend.app.api.storage import DOCX_MEDIA_TYPE, UploadError, UploadKind, UploadTooLargeError
+from backend.app.api.storage import (
+    DOCX_MEDIA_TYPE, UploadError, UploadKind, UploadTooLargeError, validate_pptx_filename,
+)
 from backend.app.db.models import Artifact, ChatSession, Citation, File, Message, SessionOwner, new_id
 from backend.app.handlers.base import InvalidDocxError
 from backend.app.schemas.blueprint import ParagraphElement
@@ -196,6 +202,63 @@ def upload_file(
         path.unlink(missing_ok=True)
         raise
     return UploadInfo(file_id=record.id, filename=filename, kind=kind)
+
+
+@router.post(
+    "/sessions/{session_id}/pptx/upload",
+    response_model=PptxAnalysisInfo,
+    status_code=201,
+)
+def upload_and_analyze_pptx(
+    session_id: str, request: Request, database: Database, owner: Owner,
+    file: Annotated[UploadFile, UploadField()],
+) -> PptxAnalysisInfo:
+    """Analyze slide titles and shape text for a session-scoped PPTX upload."""
+    _session(database, session_id, owner)
+    filename = file.filename or ""
+    try:
+        validate_pptx_filename(filename)
+        data = file.file.read(request.app.state.settings.max_upload_bytes + 1)
+        analysis = analyze_pptx(data, max_upload_bytes=request.app.state.settings.max_upload_bytes)
+    except UploadError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except PptxTooLargeError as exc:
+        raise HTTPException(413, str(exc)) from exc
+    except InvalidPptxError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return PptxAnalysisInfo(filename=filename, **analysis)
+
+
+@router.post("/sessions/{session_id}/pptx/edit")
+def edit_pptx(
+    session_id: str, request: Request, database: Database, owner: Owner,
+    file: Annotated[UploadFile, UploadField()],
+    instruction: Annotated[str, Form()],
+) -> StreamingResponse:
+    """Apply one explicit local edit and return a downloadable PPTX copy."""
+    _session(database, session_id, owner)
+    filename = file.filename or ""
+    try:
+        validate_pptx_filename(filename)
+        data = file.file.read(request.app.state.settings.max_upload_bytes + 1)
+        edited = apply_pptx_command(
+            data, instruction, max_upload_bytes=request.app.state.settings.max_upload_bytes,
+        )
+    except UploadError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except PptxTooLargeError as exc:
+        raise HTTPException(413, str(exc)) from exc
+    except InvalidPptxError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return StreamingResponse(
+        BytesIO(edited),
+        media_type="application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        headers={
+            "Content-Disposition": 'attachment; filename="edited.pptx"',
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
 
 
 @router.post("/sessions/{session_id}/messages", response_model=MessageResult)

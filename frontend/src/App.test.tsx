@@ -12,6 +12,8 @@ vi.mock("./api", async (original) => ({
     details: vi.fn(),
     messages: vi.fn(),
     upload: vi.fn(),
+    analyzePptx: vi.fn(),
+    editPptx: vi.fn(),
     send: vi.fn(),
   },
 }));
@@ -25,6 +27,7 @@ const document = {
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   vi.resetAllMocks();
 });
 
@@ -161,4 +164,75 @@ test("uses the session image upload and displays upload and persisted edit error
   await waitFor(() =>
     expect(screen.queryByRole("link", { name: /Download version/ })).toBeNull(),
   );
+});
+
+test("switches between DOCX and PPTX work modes", async () => {
+  const user = userEvent.setup();
+  vi.stubGlobal("URL", {
+    createObjectURL: vi.fn(() => "blob:edited"),
+    revokeObjectURL: vi.fn(),
+  });
+  vi.mocked(api.sessions).mockResolvedValue([session]);
+  vi.mocked(api.details).mockResolvedValue({
+    ...session,
+    document: null,
+    active_version: null,
+    images: [],
+    paragraphs: [],
+  });
+  vi.mocked(api.messages).mockResolvedValue([]);
+  vi.mocked(api.analyzePptx).mockResolvedValue({
+    filename: "deck.pptx",
+    slide_count: 1,
+    slides: [
+      {
+        slide_number: 1,
+        title: "Overview",
+        shapes: [
+          {
+            shape_id: 2,
+            name: "Title 1",
+            type: "PLACEHOLDER",
+            text: "Overview",
+            text_length: 8,
+            truncated: false,
+            formatting: [],
+          },
+        ],
+      },
+    ],
+  });
+
+  render(<App />);
+  await screen.findByRole("button", { name: "Upload DOCX" });
+  await user.click(screen.getByRole("button", { name: "PPTX" }));
+  await screen.findByRole("button", { name: "Upload PPTX" });
+  await user.upload(
+    screen.getByLabelText("PPTX file"),
+    new File(["pptx"], "deck.pptx"),
+  );
+  expect(await screen.findByText("deck.pptx")).toBeTruthy();
+  expect(screen.getByText("Shape 2")).toBeTruthy();
+  expect(screen.getByLabelText("PPTX edit instruction")).toBeTruthy();
+  expect(
+    screen.queryByLabelText("Editing instructions"),
+  ).toBeNull();
+  vi.mocked(api.editPptx).mockResolvedValue(new Blob(["edited"]));
+  await user.type(
+    screen.getByLabelText("PPTX edit instruction"),
+    "Format title slide 1 size=28",
+  );
+  await user.click(
+    screen.getByRole("button", { name: "Apply PPTX instruction" }),
+  );
+  expect(
+    await screen.findByText(
+      "PPTX updated successfully. The preview shows the latest version.",
+    ),
+  ).toBeTruthy();
+  expect(
+    screen.getByRole("link", { name: "Download edited PPTX" }),
+  ).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "DOCX" }));
+  await screen.findByRole("button", { name: "Upload DOCX" });
 });

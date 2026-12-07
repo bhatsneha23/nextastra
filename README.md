@@ -105,3 +105,14 @@ Local commands accept `size` in half-point increments, `color` as six-digit RGB,
 Use `python scripts/analyze.py input.docx --compact` to locate paragraph IDs and heading levels. The `set_text_format` plan action takes a `paragraph` target with an `element_id` and optional `text`, or a `heading_styles` target with explicit `levels`. The assistant reply and API `formatted_element_ids` identify the paragraphs whose direct formatting changed.
 
 Heading commands apply direct run formatting. Shared style definitions, derived custom styles, and unselected heading levels stay in place. Formatting targets are limited to body paragraphs. Headers, footers, tables, text boxes, fields, wrapped content, page-based selections, and splitting runs with non-text content are outside this operation. The command returns an error when a selection cannot be resolved safely. The saved DOCX is reopened and structurally validated. Size and emphasis changes can reflow text, and rendered positions are not verified. Arbitrary natural-language interpretation requires a configured model.
+
+## PPTX analysis and basic edits
+
+Choose **DOCX** or **PPTX** in the left-side work-mode switch. The PPTX mode has a separate upload flow and bottom edit-instructions bar. Upload a `.pptx` to inspect slide numbers and titles, plus each shape's ID, name, type, text preview, and direct run formatting. The command field supports these keyless local edits:
+
+- `Delete slide 3` (the presentation must retain at least one slide)
+- `Set slide 1 shape 3 to Updated title`
+- `Format title slide 1 size=28 color=#254678 bold=true`
+- `Format slide 1 shape 4 font="Aptos Display" size=18 italic=true`
+
+Formatting options are `font`, `size` (points), `color` (six-digit RGB), `bold`, and `italic`. Analysis shows direct run formatting when present; unset values can come from the theme or layout. Shape IDs are shown in the analysis and are scoped to each slide. Each edit returns a downloadable `.pptx`; subsequent edits in the current page build on the latest result. Files and analysis are not persisted after reloading or switching sessions. Replacing all text in a shape may reset its direct run formatting; apply a `Format` command afterward if needed. This proof of concept does not edit page layouts, slide masters, charts, or animations. Complex presentations should be checked for unsupported PowerPoint content after round-tripping. Install updated dependencies with `python -m pip install -r requirements.txt`.

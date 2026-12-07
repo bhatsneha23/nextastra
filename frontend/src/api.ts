@@ -11,6 +11,31 @@ export type Upload = {
   filename: string;
   kind: "docx" | "image";
 };
+export type PptxShape = {
+  shape_id: number;
+  name: string;
+  type: string;
+  text: string;
+  text_length: number;
+  truncated: boolean;
+  formatting: {
+    font: string | null;
+    size_pt: number | null;
+    color: string | null;
+    bold: boolean | null;
+    italic: boolean | null;
+  }[];
+};
+export type PptxSlide = {
+  slide_number: number;
+  title: string;
+  shapes: PptxShape[];
+};
+export type PptxAnalysis = {
+  filename: string;
+  slide_count: number;
+  slides: PptxSlide[];
+};
 export type ParagraphReference = {
   id: string;
   text_preview: string;
@@ -75,6 +100,32 @@ export const api = {
     body.append("file", file);
     body.append("kind", kind);
     return request<Upload>(`/sessions/${id}/upload`, { method: "POST", body });
+  },
+  analyzePptx: (id: string, file: File) => {
+    const body = new FormData();
+    body.append("file", file);
+    return request<PptxAnalysis>(`/sessions/${id}/pptx/upload`, {
+      method: "POST",
+      body,
+    });
+  },
+  editPptx: async (id: string, file: File, instruction: string) => {
+    const body = new FormData();
+    body.append("file", file);
+    body.append("instruction", instruction);
+    const response = await fetch(`/api/sessions/${id}/pptx/edit`, {
+      method: "POST",
+      body,
+    });
+    if (!response.ok) {
+      const data = await response.json().catch(() => null);
+      throw new Error(
+        typeof data?.detail === "string"
+          ? data.detail
+          : `Request failed (${response.status}).`,
+      );
+    }
+    return response.blob();
   },
   send: (id: string, content: string) =>
     request<Turn>(

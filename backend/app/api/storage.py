@@ -36,6 +36,19 @@ def validate_filename(filename: str, kind: UploadKind) -> str:
     return extension
 
 
+def validate_pptx_filename(filename: str) -> str:
+    """Reject unsafe names and accept only PowerPoint presentation files."""
+    if (
+        not filename or len(filename) > 255 or filename in {".", ".."}
+        or any(char in filename for char in ("/", "\\", ":"))
+        or any(ord(char) < 32 or ord(char) == 127 for char in filename)
+    ):
+        raise UploadError("Upload must have a plain filename without path components")
+    if Path(filename).suffix.lower() != ".pptx":
+        raise UploadError("Only .pptx files are accepted")
+    return ".pptx"
+
+
 def _validate_docx(path: Path, limit: int) -> None:
     """Check the DOCX archive and reject oversized or encrypted entries."""
     try:

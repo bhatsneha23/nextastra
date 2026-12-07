@@ -21,6 +21,44 @@ class UploadInfo(BaseModel):
     kind: Literal["docx", "image"]
 
 
+class PptxTextFormatting(BaseModel):
+    """Direct formatting on a text run; unset values inherit from the theme or layout."""
+
+    font: str | None
+    size_pt: float | None
+    color: str | None
+    bold: bool | None
+    italic: bool | None
+
+
+class PptxShapeInfo(BaseModel):
+    """A PowerPoint shape's ID, type, name, and bounded text preview."""
+
+    shape_id: int
+    name: str
+    type: str
+    text: str
+    text_length: int
+    truncated: bool
+    formatting: list[PptxTextFormatting]
+
+
+class PptxSlideInfo(BaseModel):
+    """The title and shapes found on one slide."""
+
+    slide_number: int
+    title: str
+    shapes: list[PptxShapeInfo]
+
+
+class PptxAnalysisInfo(BaseModel):
+    """Read-only analysis returned for an uploaded PPTX."""
+
+    filename: str
+    slide_count: int
+    slides: list[PptxSlideInfo]
+
+
 class ParagraphReference(BaseModel):
     """A paragraph ID and a short preview for choosing an edit target."""
 

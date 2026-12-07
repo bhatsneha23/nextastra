@@ -100,6 +100,32 @@ summary:focus-visible {
   color: #adb8d0;
   margin: 27px 7px 8px;
 }
+.mode-switch {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid #354361;
+  border-radius: 10px;
+  background: #18243d;
+}
+.mode-switch button {
+  justify-content: center;
+  border: 0;
+  border-radius: 7px;
+  padding: 8px 10px;
+  background: transparent;
+  color: #c8d1e5;
+  font-size: 13px;
+  font-weight: 700;
+}
+.mode-switch button.active {
+  background: #6a55df;
+  color: #fff;
+}
+.mode-switch button:not(.active):hover {
+  background: #24304d;
+}
 .sidebar nav {
   display: grid;
   gap: 4px;
@@ -175,6 +201,10 @@ summary:focus-visible {
   letter-spacing: -0.5px;
   margin: 0;
 }
+.topbar-actions {
+  display: flex;
+  gap: 8px;
+}
 .outline {
   background: #fff;
   border-color: #dbe0ed;
@@ -205,6 +235,76 @@ summary:focus-visible {
   border-radius: 12px;
   padding: 10px 12px;
   font-size: 14px;
+}
+.pptx-analysis {
+  margin-bottom: 12px;
+  padding: 12px;
+  border: 1px solid #e1e6f2;
+  border-radius: 12px;
+  background: #fff;
+  color: #465373;
+  font-size: 13px;
+}
+.pptx-analysis-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+.pptx-analysis-heading small {
+  display: block;
+  color: #586581;
+}
+.pptx-slide {
+  border-top: 1px solid #e8ebf3;
+  padding: 8px 0;
+}
+.pptx-slide summary {
+  cursor: pointer;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.pptx-slide ul {
+  display: grid;
+  gap: 8px;
+  max-height: 260px;
+  overflow: auto;
+  padding-left: 20px;
+}
+.pptx-slide li {
+  overflow-wrap: anywhere;
+}
+.pptx-slide p {
+  margin: 3px 0;
+  white-space: pre-wrap;
+}
+.pptx-edit-form label {
+  display: block;
+  font-weight: 650;
+}
+.pptx-edit-form input {
+  min-width: 0;
+  flex: 1;
+  border: 0;
+  border-radius: 8px;
+  padding: 8px 10px;
+  color: #18243c;
+  font: inherit;
+}
+.pptx-command-help {
+  color: #586581;
+  font-size: 12px;
+  margin: 6px 2px 0;
+}
+.pptx-success {
+  color: #17613a;
+  font-size: 13px;
+  font-weight: 650;
+  margin: 8px 2px 0;
+}
+.pptx-edit-form .artifact {
+  margin-top: 8px;
 }
 .file-icon {
   width: 38px;
@@ -514,6 +614,9 @@ summary:focus-visible {
   .session small,
   .session-chevron {
     display: none;
+  }
+  .sidebar .mode-switch {
+    grid-column: 1/-1;
   }
   .studio {
     min-height: calc(100dvh - 95px);

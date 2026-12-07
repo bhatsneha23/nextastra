@@ -34,7 +34,7 @@ def create_app(settings: Settings | None = None, *, llm: LLMClient | None = None
         finally:
             engine.dispose()
 
-    application = FastAPI(title="DOCX editing POC", lifespan=lifespan)
+    application = FastAPI(title="Document Studio POC", lifespan=lifespan)
     application.state.settings = config
     application.add_api_route("/health", health, methods=["GET"])
     application.include_router(router, prefix="/api")

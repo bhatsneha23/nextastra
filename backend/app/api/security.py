@@ -56,7 +56,9 @@ class RequestProtection:
             await JSONResponse({"detail": "Untrusted request origin"}, 403)(scope, receive, send)
             return
 
-        limit = self.upload_envelope_bytes if scope["path"].rstrip("/").endswith("/upload") else 256 * 1024
+        path = scope["path"].rstrip("/")
+        is_upload = path.endswith("/upload") or path.endswith("/pptx/edit")
+        limit = self.upload_envelope_bytes if is_upload else 256 * 1024
         length = headers.get("content-length")
         if length and length.isdecimal() and int(length) > limit:
             await JSONResponse({"detail": "Request body exceeds the size limit"}, 413)(scope, receive, send)

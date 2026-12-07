@@ -11,7 +11,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import type { ChangeEvent, FormEvent, KeyboardEvent } from "react";
 import { api, downloadUrl } from "./api";
-import type { Message, Session, SessionDetails, Upload } from "./api";
+import type { Message, PptxAnalysis, Session, SessionDetails, Upload } from "./api";
 
 function errorMessage(error: unknown) {
   return error instanceof Error
@@ -71,9 +71,15 @@ function ConversationMessage({ message }: { message: Message }) {
 }
 
 export function App() {
+  const [mode, setMode] = useState<"docx" | "pptx">("docx");
   const [sessions, setSessions] = useState<Session[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [details, setDetails] = useState<SessionDetails | null>(null);
+  const [pptxAnalysis, setPptxAnalysis] = useState<PptxAnalysis | null>(null);
+  const [pptxFile, setPptxFile] = useState<File | null>(null);
+  const [pptxCommand, setPptxCommand] = useState("");
+  const [pptxDownloadUrl, setPptxDownloadUrl] = useState<string | null>(null);
+  const [pptxStatus, setPptxStatus] = useState("");
   const [messages, setMessages] = useState<Message[]>([]);
   const [draft, setDraft] = useState("");
   const [pending, setPending] = useState("");
@@ -82,6 +88,7 @@ export function App() {
   const [reload, setReload] = useState(0);
   const end = useRef<HTMLDivElement>(null);
   const documentInput = useRef<HTMLInputElement>(null);
+  const pptxInput = useRef<HTMLInputElement>(null);
   const imageInput = useRef<HTMLInputElement>(null);
   const form = useRef<HTMLFormElement>(null);
 
@@ -138,9 +145,21 @@ export function App() {
     if (messages.length) end.current?.scrollIntoView?.({ block: "nearest" });
   }, [messages]);
 
+  useEffect(
+    () => () => {
+      if (pptxDownloadUrl) URL.revokeObjectURL(pptxDownloadUrl);
+    },
+    [pptxDownloadUrl],
+  );
+
   function select(id: string) {
     if (selected === id) return;
     setDetails(null);
+    setPptxAnalysis(null);
+    setPptxFile(null);
+    setPptxCommand("");
+    setPptxDownloadUrl(null);
+    setPptxStatus("");
     setMessages([]);
     setDraft("");
     setError("");
@@ -180,6 +199,49 @@ export function App() {
     }
   }
 
+  async function analyzePptx(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file || !selected) return;
+    setError("");
+    setPptxAnalysis(null);
+    setPptxFile(null);
+    setPptxDownloadUrl(null);
+    setPptxStatus("");
+    setPending("Analyzing PowerPoint…");
+    try {
+      setPptxAnalysis(await api.analyzePptx(selected, file));
+      setPptxFile(file);
+    } catch (reason) {
+      setError(errorMessage(reason));
+    } finally {
+      setPending("");
+    }
+  }
+
+  async function editPptx(event: FormEvent) {
+    event.preventDefault();
+    if (!selected || !pptxFile || !pptxCommand.trim() || pending) return;
+    setError("");
+    setPptxStatus("");
+    setPending("Applying PowerPoint edit…");
+    try {
+      const blob = await api.editPptx(selected, pptxFile, pptxCommand.trim());
+      const editedFile = new File([blob], "edited.pptx", {
+        type: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      });
+      setPptxFile(editedFile);
+      setPptxDownloadUrl(URL.createObjectURL(blob));
+      setPptxAnalysis(await api.analyzePptx(selected, editedFile));
+      setPptxCommand("");
+      setPptxStatus("PPTX updated successfully. The preview shows the latest version.");
+    } catch (reason) {
+      setError(errorMessage(reason));
+    } finally {
+      setPending("");
+    }
+  }
+
   async function send(event: FormEvent) {
     event.preventDefault();
     if (!selected || !details?.document || !draft.trim() || pending) return;
@@ -209,11 +271,12 @@ export function App() {
   }
 
   const locked = Boolean(pending || loading);
+  const docxMode = mode === "docx";
   const version = details?.active_version;
 
   return (
     <div className="workspace">
-      <aside className="sidebar" aria-label="Sessions">
+      <aside className="sidebar" aria-label="Workspace">
         <div className="brand">
           <div className="brand-mark">
             <FileText size={20} />
@@ -223,6 +286,25 @@ export function App() {
         <button className="new-session" onClick={create} disabled={locked}>
           <Plus size={18} /> New session
         </button>
+        <h2>Work mode</h2>
+        <div className="mode-switch" role="group" aria-label="Document mode">
+          <button
+            type="button"
+            className={docxMode ? "active" : ""}
+            aria-pressed={docxMode}
+            onClick={() => setMode("docx")}
+          >
+            DOCX
+          </button>
+          <button
+            type="button"
+            className={!docxMode ? "active" : ""}
+            aria-pressed={!docxMode}
+            onClick={() => setMode("pptx")}
+          >
+            PPTX
+          </button>
+        </div>
         <h2>Sessions</h2>
         <nav aria-label="Editing sessions">
           {sessions.map((session, index) => (
@@ -253,7 +335,7 @@ export function App() {
           )}
         </nav>
         <div className="sidebar-footer">
-          <span className="format-dot" /> DOCX workspace
+          <span className="format-dot" /> {docxMode ? "DOCX editing" : "PPTX tools"}
         </div>
       </aside>
 
@@ -261,19 +343,89 @@ export function App() {
         <header className="topbar">
           <h1>Document Studio</h1>
           {selected && (
-            <button
-              className="outline"
-              disabled={locked}
-              onClick={() => documentInput.current?.click()}
-            >
-              <UploadIcon size={16} />{" "}
-              {details?.document ? "Replace DOCX" : "Upload DOCX"}
-            </button>
+            <div className="topbar-actions">
+              {docxMode ? (
+                <button
+                  className="outline"
+                  disabled={locked}
+                  onClick={() => documentInput.current?.click()}
+                >
+                  <UploadIcon size={16} />{" "}
+                  {details?.document ? "Replace DOCX" : "Upload DOCX"}
+                </button>
+              ) : (
+                <button
+                  className="outline"
+                  disabled={locked}
+                  onClick={() => pptxInput.current?.click()}
+                >
+                  <UploadIcon size={16} />{" "}
+                  {pptxAnalysis ? "Replace PPTX" : "Upload PPTX"}
+                </button>
+              )}
+            </div>
           )}
         </header>
 
         <div className="content-area">
-          {details?.document && (
+          {!docxMode && pptxAnalysis && (
+            <section className="pptx-analysis" aria-label="PPTX analysis">
+              <div className="pptx-analysis-heading">
+                <div>
+                  <strong>{pptxAnalysis.filename}</strong>
+                  <small>{pptxAnalysis.slide_count} slides analyzed</small>
+                </div>
+                <button
+                  className="outline"
+                  disabled={locked}
+                  onClick={() => setPptxAnalysis(null)}
+                >
+                  Close
+                </button>
+              </div>
+              {pptxAnalysis.slides.map((slide) => (
+                <details key={slide.slide_number} className="pptx-slide">
+                  <summary>
+                    Slide {slide.slide_number}
+                    {slide.title ? ` · ${slide.title}` : " · Untitled"}
+                  </summary>
+                  <ul>
+                    {slide.shapes.map((shape) => (
+                      <li key={`${slide.slide_number}-${shape.shape_id}`}>
+                        <div>
+                          <code>Shape {shape.shape_id}</code> · {shape.name} ·{" "}
+                          {shape.type}
+                        </div>
+                        <p>
+                          {shape.text || "(no text)"}
+                          {shape.truncated ? "…" : ""}
+                        </p>
+                        {shape.formatting.length > 0 && (
+                          <small>
+                            Formatting:{" "}
+                            {shape.formatting
+                              .map((style) =>
+                                [
+                                  style.font ?? "theme font",
+                                  style.size_pt ? `${style.size_pt} pt` : "inherited size",
+                                  style.color ?? "theme color",
+                                  style.bold ? "bold" : "",
+                                  style.italic ? "italic" : "",
+                                ]
+                                  .filter(Boolean)
+                                  .join(" "),
+                              )
+                              .join(" · ")}
+                          </small>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              ))}
+            </section>
+          )}
+          {docxMode && details?.document && (
             <section className="document-strip" aria-label="Current document">
               <div className="file-icon">
                 <FileText size={20} />
@@ -295,7 +447,7 @@ export function App() {
               </button>
             </section>
           )}
-          {details?.document && details.paragraphs.length > 0 && (
+          {docxMode && details?.document && details.paragraphs.length > 0 && (
             <details className="paragraph-list">
               <summary>Paragraph IDs ({details.paragraphs.length})</summary>
               <p>Choose an ID to start a targeted edit. Replace the text after “to” with your new paragraph.</p>
@@ -322,7 +474,7 @@ export function App() {
               </ul>
             </details>
           )}
-          {Boolean(details?.images.length) && (
+          {docxMode && Boolean(details?.images.length) && (
             <details className="image-list">
               <summary>Uploaded images ({details?.images.length})</summary>
               <ul>
@@ -340,36 +492,51 @@ export function App() {
                 Loading workspace…
               </p>
             )}
-            {!loading && !messages.length && (
+            {!loading &&
+              (docxMode ? !messages.length : !pptxAnalysis) && (
               <section className="welcome">
                 <div className="welcome-icon">
                   <FileText size={45} strokeWidth={1.35} />
                 </div>
                 <h2>
-                  {details?.document
-                    ? "What would you like to change?"
-                    : "Start with a document"}
+                  {docxMode
+                    ? details?.document
+                      ? "What would you like to change?"
+                      : "Start with a Word document"
+                    : "Start with a PowerPoint"}
                 </h2>
                 <p>
-                  {details?.document
-                    ? "Describe an edit below. Each result is saved as a separate version."
-                    : "Upload a Word document to edit it and keep a copy of every version."}
+                  {docxMode
+                    ? details?.document
+                      ? "Describe an edit below. Each result is saved as a separate version."
+                      : "Upload a Word document to edit it and keep a copy of every version."
+                    : "Upload a PowerPoint to inspect slide titles, text, shapes, and apply basic text formatting."}
                 </p>
-                {!details?.document && (
+                {(docxMode ? !details?.document : !pptxAnalysis) && (
                   <button
                     className="primary"
                     disabled={locked}
-                    onClick={
-                      selected ? () => documentInput.current?.click() : create
-                    }
+                    onClick={() => {
+                      if (!selected) {
+                        void create();
+                      } else if (docxMode) {
+                        documentInput.current?.click();
+                      } else {
+                        pptxInput.current?.click();
+                      }
+                    }}
                   >
                     {selected ? <UploadIcon size={17} /> : <Plus size={17} />}
-                    {selected ? "Choose a DOCX" : "Create a session"}
+                    {selected
+                      ? docxMode
+                        ? "Choose a DOCX"
+                        : "Choose a PPTX"
+                      : "Create a session"}
                   </button>
                 )}
               </section>
             )}
-            {messages.length > 0 && (
+            {docxMode && messages.length > 0 && (
               <section
                 className="conversation"
                 aria-label="Conversation"
@@ -404,40 +571,87 @@ export function App() {
           )}
         </div>
 
-        <footer className="composer-area">
-          <form className="composer" onSubmit={send} ref={form}>
-            <label htmlFor="edit-instructions">Editing instructions</label>
-            <div className="composer-input">
-              <textarea
-                id="edit-instructions"
-                value={draft}
-                aria-describedby={details?.document ? "edit-command-help" : undefined}
-                maxLength={12000}
-                rows={2}
-                onChange={(event) => setDraft(event.target.value)}
-                onKeyDown={shortcuts}
-                placeholder={
-                  details?.document
-                    ? 'Example: Replace "draft" with "final" in p_1'
-                    : "Upload a DOCX to begin"
-                }
-                disabled={!details?.document || locked}
-              />
-              <button
-                className="send"
-                aria-label="Send instructions"
-                disabled={!details?.document || !draft.trim() || locked}
-              >
-                <ArrowUp size={21} />
-              </button>
-            </div>
-            {details?.document && (
-              <p className="command-help" id="edit-command-help">
-                Format p_1 size=14 · Format headings 1,2 bold=true
+        {docxMode && (
+          <footer className="composer-area">
+            <form className="composer" onSubmit={send} ref={form}>
+              <label htmlFor="edit-instructions">Editing instructions</label>
+              <div className="composer-input">
+                <textarea
+                  id="edit-instructions"
+                  value={draft}
+                  aria-describedby={details?.document ? "edit-command-help" : undefined}
+                  maxLength={12000}
+                  rows={2}
+                  onChange={(event) => setDraft(event.target.value)}
+                  onKeyDown={shortcuts}
+                  placeholder={
+                    details?.document
+                      ? 'Example: Replace "draft" with "final" in p_1'
+                      : "Upload a DOCX to begin"
+                  }
+                  disabled={!details?.document || locked}
+                />
+                <button
+                  className="send"
+                  aria-label="Send instructions"
+                  disabled={!details?.document || !draft.trim() || locked}
+                >
+                  <ArrowUp size={21} />
+                </button>
+              </div>
+              {details?.document && (
+                <p className="command-help" id="edit-command-help">
+                  Format p_1 size=14 · Format headings 1,2 bold=true
+                </p>
+              )}
+            </form>
+          </footer>
+        )}
+        {!docxMode && (
+          <footer className="composer-area">
+            <form className="composer pptx-edit-form" onSubmit={editPptx}>
+              <label htmlFor="pptx-edit-command">PPTX edit instruction</label>
+              <div className="composer-input">
+                <input
+                  id="pptx-edit-command"
+                  value={pptxCommand}
+                  onChange={(event) => setPptxCommand(event.target.value)}
+                  placeholder={
+                    pptxFile
+                      ? "Format title slide 1 size=28 color=#254678 bold=true"
+                      : "Upload a PPTX to enable editing"
+                  }
+                  disabled={!pptxFile || locked}
+                />
+                <button
+                  className="send"
+                  aria-label="Apply PPTX instruction"
+                  disabled={!pptxFile || !pptxCommand.trim() || locked}
+                >
+                  <ArrowUp size={21} />
+                </button>
+              </div>
+              <p className="pptx-command-help">
+                Examples: Delete slide 3 · Set slide 1 shape 2 to New title ·
+                Format slide 1 shape 2 font="Aptos Display" size=18
               </p>
-            )}
-          </form>
-        </footer>
+              {pptxStatus && (
+                <p className="pptx-success" role="status">
+                  {pptxStatus}
+                </p>
+              )}
+              {pptxDownloadUrl && (
+                <a
+                  className="artifact"
+                  href={pptxDownloadUrl}
+                  download="edited.pptx"
+                >
+                  Download edited PPTX
+                </a>
+              )}
+            </form>
+          </footer>
+        )}
         <input
           hidden
           type="file"
@@ -445,6 +659,14 @@ export function App() {
           aria-label="DOCX file"
           ref={documentInput}
           onChange={(event) => upload(event, "docx")}
+        />
+        <input
+          hidden
+          type="file"
+          accept=".pptx"
+          aria-label="PPTX file"
+          ref={pptxInput}
+          onChange={analyzePptx}
         />
         <input
           hidden

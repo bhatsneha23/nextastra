@@ -7,6 +7,9 @@ import pytest
 from docx import Document
 from fastapi.testclient import TestClient
 from sqlalchemy import select
+from pptx import Presentation
+from pptx.dml.color import RGBColor
+from pptx.util import Inches
 
 from backend.app.agents.llm import FakeLLM
 from backend.app.analyzers import pages
@@ -24,6 +27,20 @@ def _docx(text: str = "Original") -> bytes:
     stream = BytesIO()
     document.save(stream)
     return stream.getvalue()
+
+
+def _pptx() -> tuple[bytes, int, int]:
+    """Generate a one-slide presentation with title and body text."""
+    presentation = Presentation()
+    slide = presentation.slides.add_slide(presentation.slide_layouts[1])
+    title = slide.shapes.title
+    title.text = "Quarterly update"
+    body = slide.placeholders[1]
+    body.text = "Revenue increased"
+    slide.shapes.add_textbox(Inches(1), Inches(5), Inches(3), Inches(1)).text = "Next steps"
+    stream = BytesIO()
+    presentation.save(stream)
+    return stream.getvalue(), title.shape_id, body.shape_id
 
 
 def _client(tmp_path: Path, plans: list[object], limit: int = 100_000) -> TestClient:
@@ -203,6 +220,102 @@ def test_keyless_ui_commands_and_persisted_versions(tmp_path: Path, monkeypatch:
             artifact = client.get(f"/artifacts/{result['artifact_id']}/download")
             assert Document(BytesIO(artifact.content)).paragraphs[0].text == text
         assert client.get(base).json()["paragraphs"][0]["text_preview"] == "First edition"
+
+
+def test_pptx_upload_returns_slide_titles_and_shape_text(tmp_path: Path) -> None:
+    """Analyze a PPTX, edit its text and formatting, and return a PPTX copy."""
+    presentation, title_id, body_id = _pptx()
+    with _client(tmp_path, []) as client:
+        session_id = _new_session(client)
+        url = f"/sessions/{session_id}/pptx/upload"
+        response = client.post(url, files={"file": ("quarterly.pptx", presentation)})
+        assert response.status_code == 201, response.text
+        result = response.json()
+        assert result["filename"] == "quarterly.pptx"
+        assert result["slide_count"] == 1
+        slide = result["slides"][0]
+        assert slide["slide_number"] == 1 and slide["title"] == "Quarterly update"
+        shapes = {shape["shape_id"]: shape for shape in slide["shapes"]}
+        assert shapes[title_id]["text"] == "Quarterly update"
+        assert shapes[body_id]["text"] == "Revenue increased"
+        assert any(shape["text"] == "Next steps" for shape in shapes.values())
+
+        edit_url = f"/sessions/{session_id}/pptx/edit"
+        text_edit = client.post(
+            edit_url,
+            files={"file": ("quarterly.pptx", presentation)},
+            data={"instruction": f"Set slide 1 shape {body_id} to Updated results"},
+        )
+        assert text_edit.status_code == 200, text_edit.text
+        assert text_edit.headers["content-type"].startswith(
+            "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+        )
+        formatted = client.post(
+            edit_url,
+            files={"file": ("edited.pptx", text_edit.content)},
+            data={"instruction": "Format title slide 1 size=28 color=#254678 bold=true"},
+        )
+        assert formatted.status_code == 200, formatted.text
+        edited_presentation = Presentation(BytesIO(formatted.content))
+        edited_body = next(
+            shape for shape in edited_presentation.slides[0].shapes
+            if shape.shape_id == body_id
+        )
+        assert edited_body.text == "Updated results"
+        title_run = edited_presentation.slides[0].shapes.title.text_frame.paragraphs[0].runs[0]
+        assert title_run.font.size.pt == 28
+        assert title_run.font.color.rgb == RGBColor(37, 70, 120)
+        assert title_run.font.bold is True
+        formatted_analysis = client.post(
+            url, files={"file": ("formatted.pptx", formatted.content)},
+        ).json()
+        title_format = formatted_analysis["slides"][0]["shapes"][0]["formatting"][0]
+        assert title_format["size_pt"] == 28
+        assert title_format["color"] == "#254678"
+        assert title_format["bold"] is True
+
+        invalid = client.post(url, files={"file": ("notes.txt", presentation)})
+        assert invalid.status_code == 400
+        unreadable = client.post(url, files={"file": ("invalid.pptx", b"not a presentation")})
+        assert unreadable.status_code == 400
+
+
+def test_pptx_delete_slide_returns_copy_and_checks_slide_range(tmp_path: Path) -> None:
+    """Delete the requested 1-based slide while preserving the other slides."""
+    presentation = Presentation()
+    for title_text in ("First", "Remove me", "Last"):
+        slide = presentation.slides.add_slide(presentation.slide_layouts[1])
+        slide.shapes.title.text = title_text
+    stream = BytesIO()
+    presentation.save(stream)
+    original = stream.getvalue()
+
+    with _client(tmp_path, []) as client:
+        session_id = _new_session(client)
+        edit_url = f"/sessions/{session_id}/pptx/edit"
+        deleted = client.post(
+            edit_url,
+            files={"file": ("deck.pptx", original)},
+            data={"instruction": "Delete slide 2"},
+        )
+        assert deleted.status_code == 200, deleted.text
+        edited = Presentation(BytesIO(deleted.content))
+        assert len(edited.slides) == 2
+        assert [slide.shapes.title.text for slide in edited.slides] == ["First", "Last"]
+        assert original != deleted.content
+
+        invalid = client.post(
+            edit_url,
+            files={"file": ("deck.pptx", deleted.content)},
+            data={"instruction": "Delete slide 3"},
+        )
+        assert invalid.status_code == 400
+        single_slide = client.post(
+            edit_url,
+            files={"file": ("deck.pptx", _pptx()[0])},
+            data={"instruction": "Delete slide 1"},
+        )
+        assert single_slide.status_code == 400
 
 
 def test_citations_follow_their_surviving_markers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
