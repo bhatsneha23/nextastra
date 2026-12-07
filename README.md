@@ -48,6 +48,22 @@ npm run dev
 
 Open the Vite URL, typically `http://localhost:5173`. It forwards `/api` to the backend. API docs are at `http://localhost:8000/docs`.
 
+## Usage guidelines
+
+1. Open the Vite URL and choose **DOCX** or **PPTX** in the left-side work-mode switch.
+2. Create or select a session. Upload the matching `.docx` or `.pptx` file and wait for its analysis to appear.
+3. Use the paragraph IDs shown in DOCX mode or the slide and shape IDs shown in PPTX mode. IDs must match the uploaded document.
+4. Enter **one supported command per message** in the mode's instruction bar. In formatting commands, write options as `name=value` without spaces around `=`.
+5. Download the generated file from the assistant reply (DOCX) or PPTX edit panel. DOCX versions are saved to the session; PPTX uploads and edits remain in the current browser page and are lost after a reload or session switch.
+
+Examples:
+
+- DOCX: `Set p_2 to Revised paragraph text`
+- DOCX formatting: `Format p_1 size=17 bold=true`
+- PPTX: `Format title slide 2 size=30 color=#1F4E79 bold=true`
+
+In the default keyless mode, use the exact command forms documented below; arbitrary natural-language editing requests are not supported. See [DOCX text and heading formatting](#docx-text-and-heading-formatting) and [PPTX analysis and basic edits](#pptx-analysis-and-basic-edits) for all supported commands and limitations.
+
 ## Try two edits without API keys
 
 From the repository root, run `python scripts/generate_demo.py` to generate a synthetic template and two sample outputs in `samples/generated/`. These files are ignored by Git.
