@@ -2,7 +2,8 @@ import json
 import re
 
 from backend.app.agents.llm import LLMError, parse_plan
-from backend.app.schemas.edit_plan import EditPlan, ReplaceText, SetText
+from backend.app.agents.offline_language import clauses, interpret_clause
+from backend.app.schemas.edit_plan import EditPlan, ParagraphTextTarget, ReplaceText, SetText, SetTextFormat
 
 SET = re.compile(r"set (p_[1-9]\d*) to (.+)", re.IGNORECASE | re.DOTALL)
 REPLACE = re.compile(r'replace "([^"]+)" with "([^"]*)"(?: in (p_[1-9]\d*))?', re.IGNORECASE)
@@ -44,27 +45,71 @@ def _format_plan(match: re.Match[str], document: list[dict]) -> EditPlan:
     return parse_plan({"actions": [{"action": "set_text_format", "target": target, **properties}]})
 
 
+def _check_contradictions(plan: EditPlan, index: list[dict]) -> None:
+    """Refuse conflicting values on the same original formatting or text target."""
+    formatting: dict[tuple[str, str], list[tuple[str | None, object]]] = {}
+    replacements: dict[tuple[str, str], str] = {}
+    for action in plan.actions:
+        if isinstance(action, (SetText, ReplaceText)):
+            original = action.find if isinstance(action, ReplaceText) else ""
+            text = action.replace if isinstance(action, ReplaceText) else action.text
+            key = action.element_id, original
+            if any(
+                other_id == action.element_id and (
+                    (fragment == original and previous != text)
+                    or (fragment != original and (fragment in original or original in fragment))
+                ) for (other_id, fragment), previous in replacements.items()
+            ):
+                raise LLMError(f"Conflicting text edits target {action.element_id}.")
+            replacements[key] = text
+        if not isinstance(action, SetTextFormat):
+            continue
+        if isinstance(action.target, ParagraphTextTarget):
+            ids = [action.target.element_id]
+        else:
+            ids = [item["id"] for item in index if item["heading"] in action.target.levels]
+        for identifier in ids:
+            for name in ("size_pt", "color", "bold", "italic"):
+                value = getattr(action, name)
+                if value is None:
+                    continue
+                if name == "color":
+                    value = value.upper()
+                source = action.source_color.upper() if action.source_color else None
+                prior = formatting.setdefault((identifier, name), [])
+                if any(
+                    previous != value and (
+                        other is None or source is None or other == source or other == value or source == previous
+                    )
+                    for other, previous in prior
+                ):
+                    raise LLMError(f"Conflicting {name} instructions target {identifier}.")
+                prior.append((source, value))
+
+
 class LocalPlanner:
-    """Support explicit text edits without a model or a network call."""
+    """Interpret bounded text-editing language without a network call."""
+
+    offline = True
 
     def plan(self, system: str, prompt: str) -> EditPlan:
-        """Translate a supported local command into the existing edit schema."""
+        """Resolve all instructions before returning any typed actions."""
         payload = json.loads(prompt)
         request = payload["request"].strip()
-        if match := FORMAT.fullmatch(request):
-            return _format_plan(match, payload["document"])
-        if match := SET.fullmatch(request):
-            target, text = match.groups()
-            return EditPlan(actions=[SetText(action="set_text", element_id=target.lower(), text=text)])
-        if match := REPLACE.fullmatch(request):
-            find, replacement, target = match.groups()
-            if target is None:
-                candidates = [entry["id"] for entry in payload["document"]
-                              if entry.get("id", "").startswith("p_") and find in entry.get("text", "")]
-                if len(candidates) != 1:
-                    raise LLMError("Specify the paragraph for this replacement, for example: Replace \"old\" with \"new\" in p_1")
-                target = candidates[0]
-            return EditPlan(actions=[ReplaceText(
-                action="replace_text", element_id=target.lower(), find=find, replace=replacement,
-            )])
-        raise LLMError('Local mode supports Set p_1 to new text, Replace "old" with "new" in p_1, and explicit formatting. Examples: ' + FORMAT_HELP)
+        document = payload["document"]
+        index = payload.get("target_index", [])
+        actions = []
+        try:
+            for clause in clauses(request):
+                if match := FORMAT.fullmatch(clause):
+                    actions.extend(_format_plan(match, document).actions)
+                elif match := SET.fullmatch(clause):
+                    target, text = match.groups()
+                    actions.append(SetText(action="set_text", element_id=target.lower(), text=text))
+                else:
+                    actions.extend(interpret_clause(clause, index))
+            plan = parse_plan({"actions": actions})
+            _check_contradictions(plan, index)
+            return plan
+        except LLMError as exc:
+            return EditPlan(actions=[], clarification_required=str(exc)[:500])

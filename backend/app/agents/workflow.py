@@ -7,6 +7,7 @@ from typing import NotRequired, TypedDict
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 
+from backend.app.agents.offline_language import document_index
 from backend.app.agents.format_scope import check_format_scope
 from backend.app.agents.llm import LLMClient, LLMError, parse_plan
 from backend.app.analyzers.docx import load_docx
@@ -200,6 +201,8 @@ def build_workflow(
     llm: LLMClient, research: ResearchNode | None = None,
 ) -> CompiledStateGraph:
     """Compile the analysis, planning, retry, apply, and validation graph."""
+    offline = bool(getattr(llm, "offline", False))
+
     def plan_edits(state: WorkflowState) -> WorkflowState:
         """Send a compact document view and previous failures to the planner."""
         payload = {
@@ -209,6 +212,8 @@ def build_workflow(
             "errors": state["errors"], "research": state.get("research_text", []),
             "image_refs": state.get("image_refs", []),
         }
+        if offline:
+            payload["target_index"] = document_index(state["blueprint"], state["user_request"])
         # Count the prior planning/validation failure as a retry before asking again.
         retries = int(bool(state["errors"])) + state["retry_count"]
         try:
@@ -224,8 +229,10 @@ def build_workflow(
             return {}
         if plan.clarification_required:
             return {"errors": [plan.clarification_required]}
-        if error := check_format_scope(state["user_request"], state["compact_view"], plan):
-            return {"errors": [error]}
+        # The deterministic interpreter resolves selectors directly from the request.
+        if not offline:
+            if error := check_format_scope(state["user_request"], state["compact_view"], plan):
+                return {"errors": [error]}
         prepared = _prepare_research_plan(plan, state)
         if prepared.get("errors"):
             return prepared
@@ -253,7 +260,7 @@ def build_workflow(
     graph.add_node("validate_output", _validate_output)
     graph.add_edge(START, "analyze")
     graph.add_conditional_edges("analyze", lambda state: not state["errors"], {True: "interpret_request", False: END})
-    graph.add_conditional_edges("interpret_request", lambda state: state["needs_research"], {
+    graph.add_conditional_edges("interpret_request", lambda state: not offline and state["needs_research"], {
         True: "research", False: "plan_edits",
     })
     graph.add_conditional_edges("research", lambda state: not state["errors"], {True: "plan_edits", False: END})

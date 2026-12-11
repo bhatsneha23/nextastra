@@ -72,7 +72,7 @@ From the repository root, run `python scripts/generate_demo.py` to generate a sy
 2. Send `Set p_2 to First draft`. Download version 1 from the assistant reply.
 3. Send `Replace "draft" with "edition"`. Download version 2. Version 1 remains downloadable, and the uploaded source stays byte-for-byte unchanged.
 
-The session shows body paragraph IDs with short previews; **Use ID** starts a `Set p_N to ` instruction for that paragraph. Local mode supports `Set p_N to text` and `Replace "old" with "new" in p_N`. Omit the paragraph ID for a replacement only when the compact view identifies one matching paragraph. When an instruction names a paragraph ID, the planner's compact view includes up to 12,000 combined characters of explicitly targeted text; other paragraph text remains shortened. The local planner returns a clear error for instructions outside the supported commands. For model-driven DOCX planning, configure OpenAI or Gemini. Image uploads accept PNG and JPEG and provide a session-scoped file ID for model or scripted plans.
+The session shows body paragraph IDs with short previews. **Use ID** starts a `Set p_N to` instruction for that paragraph. Local mode also understands the examples below. When an instruction names a paragraph ID, the planner's compact view includes up to 12,000 combined characters of explicitly targeted text. Image uploads accept PNG and JPEG and provide a session-scoped file ID for model or scripted plans.
 
 The same workflow is available with curl from Bash. Run commands from the repository root after starting the backend. The cookie jar holds the browser-equivalent ownership credential.
 
@@ -138,9 +138,27 @@ With the keyless local planner, DOCX chat accepts the following exact command fo
 - `Format headings 1,2 size=18` formats paragraphs using the selected built-in Word heading styles.
 - `Format all headings bold=true` formats the built-in heading levels present in the document.
 
-Supported local DOCX formatting properties are `size`, `color`, `bold`, and `italic`. Font family changes are not part of the local DOCX command set. Use `python scripts/analyze.py input.docx --compact` to locate paragraph IDs and heading levels. The `set_text_format` plan action takes a paragraph target with an `element_id` and optional `text`, or a heading-styles target with explicit levels. 
+Supported DOCX formatting properties are `size`, `color`, `bold`, and `italic`. Use `python scripts/analyze.py input.docx --compact` to find paragraph IDs and heading levels. Configuring OpenAI or Gemini enables model-driven DOCX planning within the existing editing capabilities.
 
-Heading commands apply direct run formatting to body paragraphs. Shared style definitions, headers, footers, tables, text boxes, and page layout are not formatted by these local commands. Size and emphasis changes can reflow text; rendered positions are not verified. In keyless mode, unsupported commands return an error. Configuring OpenAI or Gemini enables model-driven DOCX planning; it does not add unsupported editing actions.
+Heading commands apply formatting to runs. Shared style definitions, derived custom styles, and unselected heading levels stay in place. The saved DOCX is reopened and structurally validated. Size and emphasis changes can reflow text, and rendered positions are not verified.
+
+## Offline natural-language editing
+
+Use `LLM_PROVIDER=fake` and leave `FAKE_EDIT_PLAN` unset. The offline interpreter uses built-in rules and requires no keys, network services, or model files. This mode skips research and does not offer an optional local model.
+
+| Instruction | Scope |
+| --- | --- |
+| Change the size of all text to 23. | Nonempty body paragraphs. Tables, headers, footers, and text boxes are excluded. |
+| Make the third heading 14 points. | Third nonempty built-in Word heading in document order, across heading levels. |
+| Change red to yellow in the footer of every page. | Matching red runs across distinct stored footer stories, including linked stories once. This does not locate rendered pages. |
+| Replace ‘draft’ with ‘final’ and make the title bold. | A unique exact match in a body paragraph, then the unique nonempty built-in Word Title paragraph. |
+| Make the title 20 points and turn the footer text yellow. | The unique Title and a single footer story. If there are several, say “every footer” or use a footer paragraph ID. |
+
+Use straight or curly quotes for exact, case-sensitive replacement text. Join independent edits with “and”, “then”, or a semicolon. Existing explicit ID commands still work. Named colors use fixed RGB values, such as red `#FF0000` and yellow `#FFFF00`. You can supply exact hex values for other shades. Source-color edits compare the analyzer’s effective run color, including resolvable style and theme colors.
+
+The interpreter asks for clarification when the language or target falls outside the supported patterns. It refuses conflicting edits, missing matches, fields and unsupported wrapped content. A failure in any instruction prevents a new artifact. Body text replacement, size, color, bold and italic are the offline surface here. Layout changes, table formatting, text-box edits, and rendered page or coordinate targeting are outside it.
+
+For a repeatable benchmark, keep a held-out set of real user phrasing, accepted paraphrases, compound requests with quoted punctuation, unsupported requests and ambiguous documents. Label each with expected ordered actions, exact values, target IDs or an expected clarification. Measure exact-plan matches, correct clarifications, and unintended artifact creation separately. Reopen saved documents to check formatting and original-file integrity. No aggregate accuracy claim is made without that evaluation.
 
 ## PPTX analysis and basic edits
 

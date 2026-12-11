@@ -126,7 +126,7 @@ class _DocxAnalysis:
             current = base_id
         return style_id
 
-    def _paragraph_runs(self, paragraph: Paragraph, style: str | None) -> list[RunInfo]:
+    def paragraph_runs(self, paragraph: Paragraph, style: str | None) -> list[RunInfo]:
         """Read runs in order, including runs inside hyperlinks."""
         runs = []
         for item in paragraph.iter_inner_content():
@@ -184,7 +184,7 @@ class _DocxAnalysis:
             if next(element.iterancestors(qn("w:txbxContent")), None) is not None:
                 continue
             style = self._record_style(element, "w:pPr/w:pStyle", "paragraph")
-            self._paragraph_runs(paragraph, style)
+            self.paragraph_runs(paragraph, style)
             paragraphs.append(paragraph.text)
         return "\n".join(paragraphs)
 
@@ -219,7 +219,7 @@ class _DocxAnalysis:
                     id=self._remember("p", node),
                     style=style,
                     text=paragraph.text,
-                    runs=self._paragraph_runs(paragraph, style),
+                    runs=self.paragraph_runs(paragraph, style),
                 )
             elif node.tag == qn("w:tbl"):
                 element = self._table(node)
@@ -251,7 +251,7 @@ class _DocxAnalysis:
             text, contains_fields = field_display(node)
             paragraphs.append(StoryParagraph(
                 id=self._remember(prefix, node), style=style, text=text,
-                runs=self._paragraph_runs(paragraph, style), contains_fields=contains_fields,
+                runs=self.paragraph_runs(paragraph, style), contains_fields=contains_fields,
             ))
         for table in story._element.iter(qn("w:tbl")):
             self._record_style(table, "w:tblPr/w:tblStyle", "table")
@@ -301,6 +301,13 @@ class _DocxAnalysis:
         elements = self._body_elements()
         sections = self._sections()
         return Blueprint(elements=elements, sections=sections, styles=list(self.used_styles.values()))
+
+
+def effective_run_colors(document: WordDocument, paragraph: Paragraph) -> list[str | None]:
+    """Read current run colors using the same inheritance rules as the analyzer."""
+    analysis = _DocxAnalysis(document)
+    style = analysis._record_style(paragraph._element, "w:pPr/w:pStyle", "paragraph")
+    return [run.effective.color for run in analysis.paragraph_runs(paragraph, style)]
 
 
 def load_docx(path: str | Path) -> tuple[WordDocument, Blueprint, ElementMap]:

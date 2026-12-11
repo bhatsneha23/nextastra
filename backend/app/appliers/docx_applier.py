@@ -12,7 +12,7 @@ from docx.table import Table
 from docx.text.paragraph import Paragraph
 from lxml.etree import _Element
 
-from backend.app.analyzers.docx import load_docx
+from backend.app.analyzers.docx import effective_run_colors, load_docx
 from backend.app.analyzers.fields import field_display
 from backend.app.analyzers.fonts import child
 from backend.app.appliers.errors import (
@@ -195,9 +195,11 @@ def apply_plan(document: Document, ids: ElementMap, plan: EditPlan, blueprint: B
             continue
         for identifier in resolve_text_targets(blueprint, action):
             node = ids.get(identifier)
-            if node is None or _root(node) is not document.element:
+            if node is None or _root(node) not in stories:
                 raise UnknownTargetError(f"Unknown or deleted target: {identifier}")
-            if format_paragraph(Paragraph(node, document), action):
+            paragraph = Paragraph(node, document)
+            colors = effective_run_colors(document, paragraph) if action.source_color else None
+            if format_paragraph(paragraph, action, colors):
                 formatted[identifier] = None
     return [identifier for identifier in formatted if identifier in ids]
 

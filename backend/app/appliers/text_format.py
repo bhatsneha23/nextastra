@@ -30,10 +30,21 @@ def resolve_text_targets(blueprint: Blueprint, action: SetTextFormat) -> list[st
     """Resolve explicit body paragraph IDs from the original document."""
     paragraphs = [element for element in blueprint.elements if isinstance(element, ParagraphElement)]
     if isinstance(action.target, ParagraphTextTarget):
+        if action.target.element_id.startswith(("hdr_", "ftr_")):
+            paragraphs = [
+                paragraph for section in blueprint.sections
+                for story in (*section.headers.values(), *section.footers.values())
+                for paragraph in story.paragraphs
+            ]
         paragraph = next((item for item in paragraphs if item.id == action.target.element_id), None)
         if paragraph is None:
-            raise InvalidTargetError(f"Unknown body paragraph: {action.target.element_id}")
+            raise InvalidTargetError(f"Unknown paragraph: {action.target.element_id}")
         _selection(paragraph.text, action.target.text)
+        if action.source_color and not any(
+            run.text.strip() and (run.effective.color or "").upper() == action.source_color.upper()
+            for run in paragraph.runs
+        ):
+            raise InvalidTargetError(f"{paragraph.id} has no text with source color {action.source_color}")
         return [paragraph.id]
 
     styles = {style.id: style.heading_level for style in blueprint.styles}
@@ -75,7 +86,9 @@ def _set_font(run: Run, action: SetTextFormat) -> bool:
     return original != run.element.xml
 
 
-def format_paragraph(paragraph: Paragraph, action: SetTextFormat) -> bool:
+def format_paragraph(
+    paragraph: Paragraph, action: SetTextFormat, colors: list[str | None] | None = None,
+) -> bool:
     """Format text runs, splitting plain runs only at exact selection boundaries."""
     permitted = {qn(f"w:{name}") for name in (
         "pPr", "r", "hyperlink", "bookmarkStart", "bookmarkEnd", "proofErr",
@@ -90,12 +103,14 @@ def format_paragraph(paragraph: Paragraph, action: SetTextFormat) -> bool:
         raise InvalidTargetError("The paragraph contains text outside its editable runs")
     offset = 0
     changed = False
-    for run in runs:
+    for index, run in enumerate(runs):
         text = run.text
         left, right = max(0, start - offset), min(len(text), end - offset)
         offset += len(text)
         has_text = text[left:right].strip() or run.element.find(qn("w:t")) is not None
         if left >= right or not has_text:
+            continue
+        if action.source_color and (colors is None or (colors[index] or "").upper() != action.source_color.upper()):
             continue
         if left == 0 and right == len(text):
             changed = _set_font(run, action) or changed
@@ -114,4 +129,6 @@ def format_paragraph(paragraph: Paragraph, action: SetTextFormat) -> bool:
                 run.element.addprevious(copy.element)
         run.element.getparent().remove(run.element)
         changed = True
+    if action.source_color and not changed:
+        raise InvalidTargetError("The source color no longer matches the selected text")
     return changed

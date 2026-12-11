@@ -97,7 +97,7 @@ class ParagraphTextTarget(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     kind: Literal["paragraph"]
-    element_id: Annotated[str, StringConstraints(pattern=r"^p_[1-9][0-9]*$")]
+    element_id: Annotated[str, StringConstraints(pattern=r"^(?:p|hdr|ftr)_[1-9][0-9]*$")]
     text: Annotated[str, StringConstraints(min_length=1)] | None = None
 
 
@@ -119,6 +119,7 @@ class SetTextFormat(BaseModel):
     target: Annotated[ParagraphTextTarget | HeadingStylesTarget, Field(discriminator="kind")]
     size_pt: Annotated[float, Field(strict=True, ge=1, le=1638, multiple_of=0.5, allow_inf_nan=False)] | None = None
     color: Annotated[str, StringConstraints(pattern=r"^#[0-9A-Fa-f]{6}$")] | None = None
+    source_color: Annotated[str, StringConstraints(pattern=r"^#[0-9A-Fa-f]{6}$")] | None = None
     bold: StrictBool | None = None
     italic: StrictBool | None = None
 
@@ -127,6 +128,12 @@ class SetTextFormat(BaseModel):
         """Reject empty formatting changes and duplicate style levels."""
         if all(getattr(self, name) is None for name in ("size_pt", "color", "bold", "italic")):
             raise ValueError("Specify at least one font property")
+        if self.source_color is not None and (
+            self.color is None or self.source_color.upper() == self.color.upper()
+            or not isinstance(self.target, ParagraphTextTarget) or self.target.text is not None
+            or any(value is not None for value in (self.size_pt, self.bold, self.italic))
+        ):
+            raise ValueError("A source-color edit requires a different destination color and a whole paragraph target")
         if isinstance(self.target, HeadingStylesTarget) and len(set(self.target.levels)) != len(self.target.levels):
             raise ValueError("Specify each heading level only once")
         return self

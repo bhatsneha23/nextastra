@@ -10,6 +10,7 @@ class SessionLLM:
     def __init__(self, llm: LLMClient, images: dict[str, Path]) -> None:
         """Keep a per-request allowlist of uploaded image paths."""
         self.llm = llm
+        self.offline = bool(getattr(llm, "offline", False))
         self.images = images
 
     def plan(self, system: str, prompt: str) -> EditPlan:
