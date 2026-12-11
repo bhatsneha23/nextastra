@@ -25,4 +25,5 @@ langgraph-sdk==0.1.72
 SQLAlchemy==2.0.41
 psycopg[binary]==3.2.9
 python-multipart==0.0.22
-langchain-google-genai==4.5.4
+# Keep Gemini on the same LangChain Core 0.3 API generation.
+langchain-google-genai==2.1.5
